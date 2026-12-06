@@ -2,7 +2,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, StreamConfig};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use crate::win_input;
@@ -220,7 +220,93 @@ impl Default for Recorder {
     }
 }
 
+/// Monitors live microphone input peak level (`0.0..=1.0`) for UI testing.
+pub struct MicMonitor {
+    level_bits: Arc<AtomicU32>,
+    stop_tx: Option<mpsc::Sender<()>>,
+}
+
+impl MicMonitor {
+    pub fn start(device_name: &str) -> Result<Self, String> {
+        let level_bits = Arc::new(AtomicU32::new(0.0_f32.to_bits()));
+        let level_cb = Arc::clone(&level_bits);
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        let dev = device_name.to_string();
+
+        std::thread::Builder::new()
+            .name("openwispr-mic-test".to_string())
+            .spawn(move || {
+                let on_audio: SampleSink = Arc::new(move |chunk: &[f32]| {
+                    let peak = chunk.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
+                    let prev = f32::from_bits(level_cb.load(Ordering::Relaxed));
+                    let smoothed = if peak > prev {
+                        peak
+                    } else {
+                        prev * 0.85 + peak * 0.15
+                    };
+                    level_cb.store(smoothed.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+                });
+
+                match open_stream_with_sink(&dev, on_audio) {
+                    Ok((stream, _, _)) => {
+                        let _ = ready_tx.send(Ok(()));
+                        let _ = stop_rx.recv();
+                        drop(stream);
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+
+        ready_rx
+            .recv()
+            .map_err(|_| "mic monitor thread exited".to_string())??;
+
+        Ok(Self {
+            level_bits,
+            stop_tx: Some(stop_tx),
+        })
+    }
+
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.level_bits.load(Ordering::Relaxed))
+    }
+}
+
+impl Drop for MicMonitor {
+    fn drop(&mut self) {
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+type SampleSink = Arc<dyn Fn(&[f32]) + Send + Sync>;
+
 fn open_capture(device_name: &str) -> Result<ActiveCapture, String> {
+    let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let samples_cb = Arc::clone(&samples);
+    let sink: SampleSink = Arc::new(move |chunk: &[f32]| {
+        if let Ok(mut buf) = samples_cb.lock() {
+            buf.extend_from_slice(chunk);
+        }
+    });
+    let (stream, sample_rate, channels) = open_stream_with_sink(device_name, sink)?;
+    Ok(ActiveCapture {
+        _stream: stream,
+        samples,
+        sample_rate,
+        channels,
+    })
+}
+
+fn open_stream_with_sink(
+    device_name: &str,
+    on_samples: SampleSink,
+) -> Result<(cpal::Stream, u32, usize), String> {
     let device = resolve_input_device(device_name)
         .ok_or_else(|| "no audio input device available".to_string())?;
 
@@ -257,30 +343,26 @@ fn open_capture(device_name: &str) -> Result<ActiveCapture, String> {
         buffer_size: cpal::BufferSize::Default,
     };
 
-    let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
-    let samples_cb = Arc::clone(&samples);
-
     let err_fn = |err| {
         eprintln!("openwispr: audio stream error: {err}");
     };
 
+    let sink_f32 = Arc::clone(&on_samples);
+    let sink_i16 = Arc::clone(&on_samples);
+    let sink_u16 = on_samples;
+
     let stream = match chosen_format {
         SampleFormat::F32 => device.build_input_stream(
             config,
-            move |data: &[f32], _| {
-                if let Ok(mut buf) = samples_cb.lock() {
-                    buf.extend_from_slice(data);
-                }
-            },
+            move |data: &[f32], _| sink_f32(data),
             err_fn,
             None,
         ),
         SampleFormat::I16 => device.build_input_stream(
             config,
             move |data: &[i16], _| {
-                if let Ok(mut buf) = samples_cb.lock() {
-                    buf.extend(data.iter().map(|&s| s as f32 / i16::MAX as f32));
-                }
+                let f: Vec<f32> = data.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
+                sink_i16(&f);
             },
             err_fn,
             None,
@@ -288,12 +370,11 @@ fn open_capture(device_name: &str) -> Result<ActiveCapture, String> {
         SampleFormat::U16 => device.build_input_stream(
             config,
             move |data: &[u16], _| {
-                if let Ok(mut buf) = samples_cb.lock() {
-                    buf.extend(
-                        data.iter()
-                            .map(|&s| (s as f32 - 32768.0) / 32768.0),
-                    );
-                }
+                let f: Vec<f32> = data
+                    .iter()
+                    .map(|&s| (s as f32 - 32768.0) / 32768.0)
+                    .collect();
+                sink_u16(&f);
             },
             err_fn,
             None,
@@ -308,12 +389,7 @@ fn open_capture(device_name: &str) -> Result<ActiveCapture, String> {
         .play()
         .map_err(|e| format!("stream.play failed: {e}"))?;
 
-    Ok(ActiveCapture {
-        _stream: stream,
-        samples,
-        sample_rate: chosen_rate,
-        channels: chosen_channels as usize,
-    })
+    Ok((stream, chosen_rate, chosen_channels as usize))
 }
 
 #[cfg(test)]

@@ -42,6 +42,13 @@ pub fn model_cache_status(model_size: &str) -> (PathBuf, Option<u64>) {
 }
 
 pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
+    ensure_model_downloaded_with_progress(model_size, |_, _| {})
+}
+
+pub fn ensure_model_downloaded_with_progress(
+    model_size: &str,
+    mut on_progress: impl FnMut(u64, Option<u64>),
+) -> Result<PathBuf, String> {
     let filename = model_filename(model_size);
     let dest = models_dir().join(filename);
     if dest.exists() && fs::metadata(&dest).is_ok_and(|m| m.len() > 1_000_000) {
@@ -64,11 +71,19 @@ pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
         .call()
         .map_err(|e| format!("failed to download model {filename}: {e}"))?;
 
+    let total_bytes = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok());
+
     let mut reader = response.into_body().into_reader();
     let mut out = File::create(&part)
         .map_err(|e| format!("failed to create {}: {e}", part.display()))?;
 
+    let mut downloaded = 0_u64;
     let mut buf = vec![0_u8; 64 * 1024];
+    on_progress(0, total_bytes);
     loop {
         let n = reader
             .read(&mut buf)
@@ -78,6 +93,8 @@ pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
         }
         out.write_all(&buf[..n])
             .map_err(|e| format!("download write error: {e}"))?;
+        downloaded += n as u64;
+        on_progress(downloaded, total_bytes);
     }
     out.flush()
         .map_err(|e| format!("flush failed: {e}"))?;
