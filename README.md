@@ -1,57 +1,153 @@
-<div align="center">
+<p align="center"><img src="docs/assets/logo.svg" width="96" alt="OpenWispr logo"></p>
 
-# 🎙️ OpenWispr
+<h1 align="center">OpenWispr</h1>
 
-**Free, offline, system-wide voice dictation for Windows — native Rust binary.**
+<p align="center"><b>Voice dictation for Windows that works everywhere, completely offline.</b><br>
+Local Whisper inference, written in Rust, one ~20 MB exe.</p>
 
-Hold a hotkey, speak, release — your words are transcribed locally and inserted into whatever window has focus. A free, open-source take on the core [Wispr Flow](https://wisprflow.ai/) experience.
+<p align="center">
+  <a href="https://github.com/Kinolog76/OpenWispr/releases"><img src="https://img.shields.io/github/v/release/Kinolog76/OpenWispr?label=download" alt="Latest release"></a>
+  <a href="https://github.com/Kinolog76/OpenWispr/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Kinolog76/OpenWispr/ci.yml?branch=main&label=CI" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
+</p>
 
-![platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![rust](https://img.shields.io/badge/rust-2024-orange)
-![license](https://img.shields.io/badge/license-MIT-green)
-![offline](https://img.shields.io/badge/100%25-offline-success)
+<p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 
-**English** · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Українська](README.uk.md)
+<p align="center"><img src="docs/screenshots/settings-dark.png" alt="OpenWispr Settings window in the dark theme"></p>
 
-</div>
+## Why OpenWispr
 
----
+**It stays out of your way.** Hold a hotkey in any editor, browser, terminal, or messenger, speak, and release — OpenWispr captures audio in memory, transcribes locally, and inserts text directly at your cursor without stealing focus or opening popups over your work.
 
-## 🖼️ Interface
+**It works on every keyboard layout.** Instead of breaking Cyrillic, umlauts, accented characters, or emojis when your keyboard layout doesn't match what you dictated, OpenWispr places clean UTF-16 text into the clipboard and sends a physical virtual-key `Ctrl+V` (`VK_V`) chord (and can restore your previous clipboard right after), or types Unicode directly via `SendInput`.
 
-| Dark theme | Light theme |
-|---|---|
-| ![OpenWispr Settings (Dark theme)](docs/screenshots/settings-dark.png) | ![OpenWispr Settings (Light theme)](docs/screenshots/settings-light.png) |
+**Your voice never leaves your PC.** Silence trimming (`silero-vad-crs`) and speech recognition (`whisper-rs` / `whisper.cpp`) run 100% offline inside a single standalone executable. No cloud APIs, no accounts, no Python runtime, and no telemetry.
 
-## ✨ Features
+**It keeps Windows clean.** Settings live in `%APPDATA%\OpenWispr\config.json` and GGML models live in `%USERPROFILE%\.cache\openwispr\models\`. Autostart only touches a single value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` when you switch it on, and deletes it cleanly when you turn it off.
 
-- ⚡ **Native Rust binary** — instant startup, single standalone `OpenWispr.exe` (~20 MB), no Python or external runtime required.
-- 🔒 **100% offline** — speech recognition runs locally via [`whisper-rs`](https://docs.rs/whisper-rs) (`whisper.cpp`) and embedded Silero VAD (`silero-vad-crs`). Your audio never leaves your PC.
-- 🌍 **Multilingual speech & UI** — recognizes ~90 languages; UI supports 15 CIS & EU languages with automatic Windows system language detection (English fallback).
-- 🎨 **Modern Settings UI** — built with `eframe`/`egui` featuring dark & light themes, live microphone level test, and in-app model downloader with progress bar.
-- ⌨️ **Flexible hotkeys** — push-to-talk (hold) or toggle (tap on/off) with any combination of `Ctrl`, `Win`, `Alt`, `Shift` (default `Ctrl+Win`).
-- 📋 **Layout-proof insertion** — clipboard `Ctrl+V` via virtual-key `VK_V` (reliable for Cyrillic, accented characters, and emoji on any keyboard layout) or direct `SendInput` Unicode typing.
-- 🛡️ **Single-instance guard** — prevents duplicate tray/settings windows via Win32 named mutexes; re-launching focuses Settings.
-- 🚀 **Windows autostart** — optional silent launch at sign-in via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+If OpenWispr is useful to you, a ⭐ on GitHub helps other people find it.
 
-## 🚀 Quick Start
+## Features
 
-### Option A — Download release binary (recommended)
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/settings-dark.png" alt="OpenWispr dark theme"></td>
+    <td width="50%"><img src="docs/screenshots/settings-light.png" alt="OpenWispr light theme"></td>
+  </tr>
+  <tr>
+    <td>Dark theme with model downloader, cache badge, and live readiness pill.</td>
+    <td>Light theme, matching the same DPI-aware <code>eframe</code>/<code>egui</code> design system.</td>
+  </tr>
+</table>
 
-1. Download the `.exe` matching your hardware from [Releases](../../releases):
-   - `OpenWispr-v1.2.0-win-x64-cpu-avx2.exe` — recommended for modern x64 CPUs (Intel Haswell+ / AMD Ryzen+).
-   - `OpenWispr-v1.2.0-win-x64-cpu-portable.exe` — compatible with any 64-bit x86_64 Windows PC.
-   - `OpenWispr-v1.2.0-win-x64-cpu-openmp.exe` — AVX2 + OpenMP multi-threaded CPU build.
-2. Run the executable — the tray icon turns grey while loading/downloading the model, then **green** when ready.
+**Recognition & Models**
+- Whisper GGML models from `tiny` and `small` up to `large-v3` and `large-v3-turbo`, downloadable directly inside Settings with progress reporting and cached size readout.
+- Embedded Silero VAD (`silero-vad-crs`) trims pauses before inference, cutting Whisper hallucinations on quiet clips and speeding up response time.
+- Hallucination & filler-phrase filtering cleans up typical silence artifacts before text hits your cursor.
+- Adjustable Beam size (`1` greedy fastest through `5` higher accuracy) and precision profile (`int8` / `float16`).
+- CPU builds with AVX2 / OpenMP / Portable targets, plus optional GPU acceleration via `--features vulkan` or `--features cuda`.
 
-> First launch downloads the selected Whisper GGML model (~460 MB for `small`) to `%USERPROFILE%\.cache\openwispr\models\`. Internet is required once; afterwards everything works offline.
+**Text & Languages**
+- Speech recognition across ~90 languages, either auto-detected or pinned to a fixed language code (`en`, `de`, `fr`, `es`, `ru`, `uk`, …) for faster, more accurate output.
+- 15 CIS & EU interface localizations with automatic Windows language detection (`GetUserDefaultUILanguage`) and English fallback.
+- Auto-punctuation prompt hint and optional spoken punctuation commands ("comma", "period", "new line", «запятая», «точка», …).
+- Custom dictionary hint so Whisper spells product names, people, and technical terms accurately.
 
-### Option B — Build from source
+**Hotkeys & Insertion**
+- Low-level global `WH_KEYBOARD_LL` keyboard hook supporting any combination of `Ctrl`, `Win`, `Alt`, and `Shift` (`Ctrl+Win` by default).
+- Switch between Push-to-Talk (hold while speaking) and Toggle mode (tap to start, tap to stop).
+- Clipboard paste (`VK_V`) with optional automatic clipboard restoration, or direct Unicode `SendInput` typing.
+- Subtle audio start/stop cues via WASAPI.
 
-Prerequisites on Windows:
-- [Rust](https://rustup.rs/) (stable MSVC toolchain)
-- Visual Studio 2022 Build Tools (MSVC + CMake)
-- LLVM (`winget install LLVM.LLVM`) for `whisper-rs-sys` bindings
+**Windows**
+- Single-instance protection via Win32 named mutexes for both the background tray worker and the Settings window — re-launching focuses Settings instead of spawning duplicates.
+- Color-coded tray status icon (grey while loading/downloading, green when ready, blue while recording/transcribing, amber on error).
+- Live microphone input selector and real-time level meter inside Settings › System.
+- Optional silent startup with Windows under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no admin rights required).
+
+## Install
+
+Download from [Releases](https://github.com/Kinolog76/OpenWispr/releases). Every binary contains the complete application and stores settings in `%APPDATA%\OpenWispr`:
+
+- **Modern 64-bit Intel & AMD (`avx2`)**, `OpenWispr-<version>-win-x64-cpu-avx2.exe`: recommended for Intel Haswell+ and AMD Ryzen+ PCs.
+- **Multi-threaded OpenMP (`openmp`)**, `OpenWispr-<version>-win-x64-cpu-openmp.exe`: AVX2 build with OpenMP threading (uses MSVC `vcomp140.dll`).
+- **Universal 64-bit (`portable`)**, `OpenWispr-<version>-win-x64-cpu-portable.exe`: runs on any 64-bit x86_64 Windows PC without requiring AVX2.
+- **ARM64 (`arm64`)**, `OpenWispr-<version>-win-arm64-cpu.exe`: native build for Windows on ARM64 devices.
+
+Builds are not code-signed yet, so Windows SmartScreen may ask for confirmation on the first run.
+
+On first launch, OpenWispr downloads the selected GGML model (for example ~460 MB for `small`) into `%USERPROFILE%\.cache\openwispr\models\`. After that single download, everything works completely offline.
+
+<details>
+<summary><b>CLI flags &amp; tray controls</b></summary>
+
+| Command / Action | Behavior |
+| --- | --- |
+| `OpenWispr.exe` | Start in the system tray and listen for your hotkey |
+| `OpenWispr.exe --settings` | Open the Settings window directly |
+| `OpenWispr.exe --selftest` | Record 5 seconds from the default mic and print recognized text |
+| Left-click tray icon | Open Settings |
+| Right-click tray icon → Exit | Quit OpenWispr |
+
+</details>
+
+## Usage & Settings
+
+1. Run `OpenWispr.exe` and wait until the tray icon turns **green**.
+2. Click into any text field (editor, browser, terminal, Word, messenger).
+3. Hold your hotkey (default `Ctrl+Win`), speak, and release.
+4. The tray icon turns **blue** while transcribing and inserts your text at the cursor.
+
+<details>
+<summary><b>All settings stored in %APPDATA%\OpenWispr\config.json</b></summary>
+
+| Setting | Description |
+| --- | --- |
+| **Whisper model** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
+| **Speech language** | Fixed language code (`en`, `de`, `fr`, `es`, `ru`, `uk`, …) or `auto` |
+| **Compute device** | `CPU` or `GPU` (when compiled with `vulkan` or `cuda` features) |
+| **Precision profile** | `int8` (CPU profile) / `float16` (GPU profile) |
+| **Beam size** | `1` (fastest greedy) to `5` (more accurate beam search) |
+| **Silence filter (VAD)** | Silero VAD trims pauses and cuts hallucinations |
+| **Auto punctuation** | Encourages punctuation and sentence capitalization |
+| **Spoken punctuation** | Converts spoken commands ("comma", "new line", «запятая», …) |
+| **Custom dictionary** | Comma-separated names, brands, and technical terms |
+| **Hotkey &amp; mode** | Any `Ctrl`/`Win`/`Alt`/`Shift` combo; Push-to-Talk or Toggle |
+| **Text insertion** | Clipboard `Ctrl+V` (with optional restore) or `SendInput` Unicode |
+| **Microphone &amp; autostart** | Input device picker with level meter and `HKCU` Run toggle |
+| **Theme &amp; UI language** | Dark / Light theme + 15 UI languages (`auto` matches Windows) |
+
+</details>
+
+## FAQ
+
+<details>
+<summary><b>Which .exe should I download for Intel, AMD, or ARM64?</b></summary>
+
+Both Intel and AMD desktop/laptop processors use `x64` (`x86_64` / `AMD64`). Use `win-x64-cpu-avx2.exe` for modern Intel (Haswell+) and AMD (Ryzen+) CPUs, `win-x64-cpu-portable.exe` for older 64-bit hardware without AVX2, and `win-arm64-cpu.exe` for Windows on ARM64 PCs.
+
+</details>
+
+<details>
+<summary><b>What does OpenWispr change on my system, and how do I remove it?</b></summary>
+
+OpenWispr installs no drivers, kernel modules, or background services, and needs no administrator privileges. Settings are written to `%APPDATA%\OpenWispr\config.json` and downloaded Whisper models to `%USERPROFILE%\.cache\openwispr\models\`. Only if you turn on **Start with Windows**, it writes one entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (and removes it when you switch it off).
+
+To remove OpenWispr completely: turn off **Start with Windows**, exit from the tray icon, and delete the `.exe` along with `%APPDATA%\OpenWispr` and `%USERPROFILE%\.cache\openwispr`.
+
+</details>
+
+<details>
+<summary><b>Why does GPU mode say it falls back to CPU?</b></summary>
+
+Prebuilt CPU release binaries do not bundle Vulkan or CUDA runtimes. If you have the Vulkan SDK or NVIDIA CUDA Toolkit installed, compile from source with `--features vulkan` (works on AMD, NVIDIA, and Intel GPUs) or `--features cuda` (NVIDIA).
+
+</details>
+
+## Building from source
+
+Prerequisites on Windows 10 or 11: [Rust](https://rustup.rs/) (MSVC toolchain), Visual Studio 2022 Build Tools (MSVC + CMake), and LLVM (`winget install LLVM.LLVM`) for `whisper-rs-sys` bindings.
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
@@ -60,67 +156,41 @@ cargo test
 cargo build --release
 ```
 
-Optional GPU builds (require Vulkan SDK or NVIDIA CUDA Toolkit):
+Optional GPU or OpenMP builds (require Vulkan SDK or NVIDIA CUDA Toolkit for GPU):
 
 ```powershell
 cargo build --release --features vulkan
 cargo build --release --features cuda
+cargo build --release --features openmp
 ```
 
-## 🎧 Usage & CLI
+| Path | |
+| --- | --- |
+| `Cargo.toml` | Crate dependencies and optional features (`vulkan`, `cuda`, `openmp`) |
+| `build.rs` | Generates and embeds the Windows application icon into the binary |
+| `src/main.rs` | Entry point and CLI dispatch (`--settings`, `--selftest`) |
+| `src/config.rs` | JSON settings (`%APPDATA%\OpenWispr`) and `HKCU` Run autostart |
+| `src/i18n.rs` | 15 CIS/EU localizations and Windows UI language auto-detection |
+| `src/audio.rs` | WASAPI microphone capture, 16 kHz resampling, and live meter (`cpal`) |
+| `src/vad.rs` | Zero-dependency Silero VAD voice activity filtering (`silero-vad-crs`) |
+| `src/transcriber.rs` | GGML model downloader and Whisper inference (`whisper-rs`) |
+| `src/textproc.rs` | Hallucination/filler cleanup, spoken punctuation, capitalization |
+| `src/win_input.rs` | Global `WH_KEYBOARD_LL` hotkey hook, `VK_V` paste, `SendInput`, audio cues |
+| `src/single_instance.rs` | Win32 named-mutex guards preventing duplicate tray/settings processes |
+| `src/tray.rs` | System tray icon, menu, and background recording/transcription worker |
+| `src/ui.rs` | Unified reusable `egui` component kit and light/dark palettes |
+| `src/settings_ui.rs` | DPI-aware Settings window (`eframe`/`egui`) |
 
-1. Launch `OpenWispr.exe` — wait until the tray icon turns **green**.
-2. Place your cursor in any text input field (browser, IDE, Word, messenger).
-3. Hold your hotkey (default `Ctrl+Win`), speak, and release.
-4. The icon turns **blue** during transcription and inserts the text at your cursor.
+Bug reports and pull requests are welcome on [GitHub Issues](https://github.com/Kinolog76/OpenWispr/issues).
 
-**Left-click the tray icon** to open Settings. **Right-click → Exit** to quit.
+## Acknowledgements
 
-CLI flags:
-- `OpenWispr.exe` — run in the system tray
-- `OpenWispr.exe --settings` — open the Settings window directly
-- `OpenWispr.exe --selftest` — record 5 seconds from the microphone and print the recognized text
+OpenWispr is powered by [whisper-rs](https://docs.rs/whisper-rs) ([whisper.cpp](https://github.com/ggerganov/whisper.cpp)), [silero-vad-crs](https://crates.io/crates/silero-vad-crs), [eframe / egui](https://github.com/emilk/egui), [cpal](https://github.com/RustAudio/cpal), and [tray-icon](https://github.com/tauri-apps/tray-icon). The workflow is inspired by [Wispr Flow](https://wisprflow.ai/).
 
-## 🎛️ Settings
+## Privacy
 
-Stored in `%APPDATA%\OpenWispr\config.json` and editable from the Settings window:
+OpenWispr collects zero telemetry and never sends audio or transcribed text anywhere. Audio is recorded in RAM, transcribed locally on your CPU or GPU, and immediately discarded. The only network request OpenWispr ever makes is the one-time download of the Whisper GGML model file you choose from Hugging Face when it is not yet in `%USERPROFILE%\.cache\openwispr\models\`.
 
-| Setting | Description |
-|---|---|
-| **Whisper model** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
-| **Speech language** | Specific language code (`ru`, `en`, `de`, `uk`, …) or `auto` |
-| **Compute device** | `CPU` or `GPU` (when built with `vulkan` / `cuda`) |
-| **Beam size** | `1` (fastest greedy) to `5` (higher accuracy) |
-| **Silence filter (VAD)** | Embedded Silero VAD trims pauses and cuts hallucinations |
-| **Auto punctuation** | Nudges Whisper to output punctuation and capitalization |
-| **Spoken punctuation** | Converts spoken commands ("comma", "new line", «запятая», …) |
-| **Custom dictionary** | Comma-separated names, brands, and technical terms |
-| **Hotkey & mode** | Any modifier combo; Push-to-Talk or Toggle |
-| **Text insertion** | Clipboard `Ctrl+V` (with optional restore) or `SendInput` Unicode |
-| **Interface & theme** | Dark / Light theme + 15 UI languages (`auto` detects Windows language) |
+## License
 
-## 📁 Project Structure
-
-```text
-Cargo.toml               Dependencies and build features (vulkan, cuda, openmp)
-build.rs                 Generates and embeds the Windows application icon
-src/
-  main.rs                Entry point and CLI (--settings, --selftest)
-  config.rs              JSON config (%APPDATA%\OpenWispr) & Windows Registry autostart
-  i18n.rs                15 CIS/EU localizations + Windows UI language auto-detection
-  audio.rs               WASAPI microphone capture, resampling, and live mic monitor (cpal)
-  vad.rs                 Zero-dependency Silero VAD filtering (silero-vad-crs)
-  transcriber.rs         GGML model downloader and Whisper inference (whisper-rs)
-  textproc.rs            Hallucination/filler cleanup, spoken punctuation, capitalization
-  win_input.rs           Global WH_KEYBOARD_LL hotkey hook, SendInput, clipboard, beeps
-  single_instance.rs     Win32 named-mutex guards for tray & settings window
-  tray.rs                System tray icon, menu, and background transcription worker
-  ui.rs                  Unified reusable UI design system (egui)
-  settings_ui.rs         DPI-aware Settings window
-```
-
-## 🔐 Privacy & 📄 License
-
-Audio is recorded in memory, transcribed locally on your device, and immediately discarded. The only network request is downloading the GGML Whisper model on first run.
-
-Licensed under [MIT](LICENSE). Not affiliated with Wispr Flow.
+[MIT](LICENSE). Not affiliated with Wispr Flow.

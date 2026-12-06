@@ -1,57 +1,123 @@
-<div align="center">
+<p align="center"><img src="docs/assets/logo.svg" width="96" alt="Логотип OpenWispr"></p>
 
-# 🎙️ OpenWispr
+<h1 align="center">OpenWispr</h1>
 
-**Безкоштовне офлайн-голосове введення тексту для Windows — нативний бінарник на Rust.**
+<p align="center"><b>Голосове введення для Windows, яке працює всюди й повністю офлайн.</b><br>
+Локальний Whisper на Rust в одному `.exe` файлі ~20 МБ.</p>
 
-Затисни клавішу, говори, відпусти — мовлення розпізнається локально та вставляється в будь-яке активне вікно. Вільна open-source-версія ідеї [Wispr Flow](https://wisprflow.ai/).
+<p align="center">
+  <a href="https://github.com/Kinolog76/OpenWispr/releases"><img src="https://img.shields.io/github/v/release/Kinolog76/OpenWispr?label=download" alt="Останній реліз"></a>
+  <a href="https://github.com/Kinolog76/OpenWispr/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Kinolog76/OpenWispr/ci.yml?branch=main&label=CI" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 і 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
+</p>
 
-![platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![rust](https://img.shields.io/badge/rust-2024-orange)
-![license](https://img.shields.io/badge/license-MIT-green)
-![offline](https://img.shields.io/badge/100%25-offline-success)
+<p align="center"><a href="README.md">English</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b></p>
 
-[English](README.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · **Українська**
+<p align="center"><img src="docs/screenshots/settings-dark.png" alt="Вікно налаштувань OpenWispr у темній темі"></p>
 
-</div>
+## Чому OpenWispr
 
----
+**Не заважає роботі.** Затисніть гарячу клавішу в будь-якому редакторі, браузері, терміналі або месенджері, скажіть фразу й відпустіть — OpenWispr записує звук в оперативну пам'ять, розпізнає мовлення локально та вставляє текст прямо біля курсора, не перехоплюючи фокус вікна.
 
-## 🖼️ Інтерфейс
+**Працює з будь-якою розкладкою клавіатури.** Замість посимвольного введення, яке ламає українські літери, кирилицю, діакритику чи емодзі на англійській розкладці, OpenWispr записує чистий UTF-16 у буфер обміну та натискає фізичну клавішу `Ctrl+V` (`VK_V`, із можливістю повернути попередній буфер) або друкує напряму через `SendInput` Unicode.
 
-| Темна тема | Світла тема |
-|---|---|
-| ![Налаштування OpenWispr (Темна тема)](docs/screenshots/settings-dark.png) | ![Налаштування OpenWispr (Світла тема)](docs/screenshots/settings-light.png) |
+**Ваш голос не залишає комп'ютер.** Відсікання тиші (`silero-vad-crs`) і розпізнавання (`whisper-rs` / `whisper.cpp`) працюють на 100% офлайн в одному автономному бінарнику. Без хмарних ключів, без Python і без телеметрії.
 
-## ✨ Можливості
+**Не засмічує Windows.** Налаштування зберігаються в `%APPDATA%\OpenWispr\config.json`, а моделі GGML — у `%USERPROFILE%\.cache\openwispr\models\`. Автозапуск додає лише один запис у `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` за вашим бажанням і чисто видаляє його при вимкненні.
 
-- ⚡ **Нативний бінарник на Rust** — миттєвий запуск, один файл `OpenWispr.exe` (~20 МБ) без Python і віртуальних середовищ.
-- 🔒 **100% офлайн** — локальне розпізнавання через [`whisper-rs`](https://docs.rs/whisper-rs) (`whisper.cpp`) та вбудований Silero VAD (`silero-vad-crs`). Аудіо не залишає комп'ютер.
-- 🌍 **Багатомовність** — розпізнає ~90 мов; інтерфейс 15 мовами СНД і ЄС з автовизначенням мови Windows (фолбек на англійську).
-- 🎨 **Сучасний UI налаштувань** — на базі `eframe`/`egui` з темною і світлою темами, живою перевіркою мікрофона та завантаженням моделей із прогрес-баром.
-- ⌨️ **Власний хоткей** — утримування (Push-to-Talk) або перемикач; будь-яка комбінація `Ctrl`, `Win`, `Alt`, `Shift` (типово `Ctrl+Win`).
-- 📋 **Вставка під будь-яку розкладку** — `Ctrl+V` за віртуальним кодом `VK_V` (надійно для кирилиці, українських літер і емодзі) або пряме введення `SendInput` Unicode.
-- 🛡️ **Захист від дублів** — неможливо запустити більше одного екземпляра в треї або вікні налаштувань (Win32 mutex).
-- 🚀 **Автозапуск** — тихий старт із Windows через `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+Якщо OpenWispr став у пригоді — ⭐ на GitHub допоможе іншим знайти проєкт.
 
-## 🚀 Швидкий старт
+## Можливості
 
-### Варіант А — завантажити готовий `.exe` (рекомендовано)
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/settings-dark.png" alt="Темна тема OpenWispr"></td>
+    <td width="50%"><img src="docs/screenshots/settings-light.png" alt="Світла тема OpenWispr"></td>
+  </tr>
+  <tr>
+    <td>Темна тема із завантажувачем моделей, індикатором кешу та статусом готовності.</td>
+    <td>Світла тема в тій самій єдиній дизайн-системі на базі <code>eframe</code>/<code>egui</code>.</td>
+  </tr>
+</table>
 
-1. Завантажте потрібний `.exe` зі сторінки [Releases](../../releases):
-   - `OpenWispr-v1.2.0-win-x64-cpu-avx2.exe` — рекомендовано для сучасних x64-процесорів (Intel Haswell+ / AMD Ryzen+).
-   - `OpenWispr-v1.2.0-win-x64-cpu-portable.exe` — універсальна збірка для будь-яких 64-бітних ПК з Windows.
-   - `OpenWispr-v1.2.0-win-x64-cpu-openmp.exe` — збірка AVX2 + OpenMP для багатопотокового прискорення на CPU.
-2. Запустіть `OpenWispr.exe` — іконка в треї спершу сіра (завантаження моделі), потім **зелена** (готово).
+**Розпізнавання та моделі**
+- Моделі Whisper GGML від `tiny` і `small` до `large-v3` та `large-v3-turbo` із завантаженням прямо з вікна налаштувань.
+- Вбудований Silero VAD (`silero-vad-crs`) обрізає паузи до запуску моделі, зменшуючи галюцинації та пришвидшуючи відповідь.
+- Ширина променя (`Beam size 1..5`), профіль `int8`/`float16`, CPU-збірки AVX2 / OpenMP / Portable і опційне GPU-прискорення (`--features vulkan` / `--features cuda`).
 
-> Під час першого запуску обрана GGML-модель (~460 МБ для `small`) завантажується в `%USERPROFILE%\.cache\openwispr\models\`. Далі все працює повністю офлайн.
+**Текст і мови**
+- Розпізнає ~90 мов автоматично або за фіксованим кодом (`uk`, `ru`, `en`, `de`, …).
+- 15 локалізацій інтерфейсу (СНД та ЄС) з автовизначенням мови Windows і фолбеком на англійську.
+- Автопунктуація, голосові команди та власний словник для імен, брендів і термінів.
 
-### Варіант Б — збірка з вихідного коду
+**Хоткеї та Windows**
+- Глобальний хук `WH_KEYBOARD_LL` для будь-якої комбінації `Ctrl`, `Win`, `Alt`, `Shift` (`Ctrl+Win` типово), режим Push-to-Talk або Перемикач.
+- Захист від дублів (Win32 mutex), кольоровий статус іконки в треї, живий тест мікрофона та тихий автозапуск без прав адміністратора.
 
-Вимоги для Windows:
-- [Rust](https://rustup.rs/) (stable MSVC)
-- Visual Studio 2022 Build Tools (MSVC + CMake)
-- LLVM (`winget install LLVM.LLVM`) для `bindgen` (`whisper-rs-sys`)
+## Встановлення
+
+Завантажте потрібний файл зі сторінки [Releases](https://github.com/Kinolog76/OpenWispr/releases):
+
+- **Сучасні 64-бітні Intel і AMD (`avx2`)**, `OpenWispr-<version>-win-x64-cpu-avx2.exe` — рекомендовано для Intel Haswell+ і AMD Ryzen+.
+- **Багатопотокова OpenMP (`openmp`)**, `OpenWispr-<version>-win-x64-cpu-openmp.exe` — AVX2 + OpenMP (використовує `vcomp140.dll`).
+- **Універсальна 64-бітна (`portable`)**, `OpenWispr-<version>-win-x64-cpu-portable.exe` — сумісна з будь-якими 64-бітними ПК Windows без AVX2.
+- **ARM64 (`arm64`)**, `OpenWispr-<version>-win-arm64-cpu.exe` — нативна збірка для пристроїв Windows on ARM64.
+
+Бінарники наразі не підписані цифровим підписом, тому під час першого запуску SmartScreen може попросити підтвердження.
+
+<details>
+<summary><b>Прапорці CLI та керування з трею</b></summary>
+
+| Команда / Дія | Поведінка |
+| --- | --- |
+| `OpenWispr.exe` | Запуск у системному треї |
+| `OpenWispr.exe --settings` | Відкрити одразу вікно налаштувань |
+| `OpenWispr.exe --selftest` | Записати 5 с з мікрофона та вивести результат у консоль |
+| Лівий клік / Правий клік → Вихід | Відкрити налаштування / Закрити програму |
+
+</details>
+
+## Користування та налаштування
+
+1. Запустіть `OpenWispr.exe` і дочекайтеся **зеленої** іконки в треї.
+2. Поставте курсор у будь-яке поле введення.
+3. Затисніть `Ctrl+Win`, продиктуйте текст і відпустіть — іконка стане **синьою** під час розпізнавання й вставить текст.
+
+<details>
+<summary><b>Усі параметри в %APPDATA%\OpenWispr\config.json</b></summary>
+
+| Параметр | Опис |
+| --- | --- |
+| **Модель Whisper** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
+| **Мова мовлення** | Фіксований код (`uk`, `ru`, `en`, `de`, …) або `auto` |
+| **Пристрій** | `CPU` або `GPU` (якщо зібрано з `vulkan` / `cuda`) |
+| **Beam та VAD** | Ширина променя (`1..5`) і фільтр тиші Silero VAD |
+| **Пунктуація та Словник** | Автопунктуація, голосові команди й власні терміни |
+| **Хоткей та Вставка** | Push-to-Talk / Перемикач, буфер `VK_V` або `SendInput` |
+| **Тема та Мова UI** | Темна / світла тема + 15 мов (`auto` бере мову Windows) |
+
+</details>
+
+## Часті питання (FAQ)
+
+<details>
+<summary><b>Який .exe завантажити для Intel, AMD чи ARM64?</b></summary>
+
+Процесори Intel і AMD використовують архітектуру `x64` (`AMD64`). Для сучасних ПК підійде `win-x64-cpu-avx2.exe`, для старіших процесорів без AVX2 — `win-x64-cpu-portable.exe`, а для пристроїв Windows ARM64 — `win-arm64-cpu.exe`.
+
+</details>
+
+<details>
+<summary><b>Що змінює програма в системі та як її видалити?</b></summary>
+
+Без драйверів, сервісів і прав адміністратора. Дані зберігаються у `%APPDATA%\OpenWispr\config.json` та `%USERPROFILE%\.cache\openwispr\models\`, а запис у `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` створюється лише за увімкненого автозапуску. Для видалення вимкніть автозапуск, закрийте програму та видаліть `.exe` разом із цими двома папками.
+
+</details>
+
+## Збірка з вихідного коду
+
+Вимоги на Windows 10/11: [Rust](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) і LLVM (`winget install LLVM.LLVM`).
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
@@ -60,42 +126,10 @@ cargo test
 cargo build --release
 ```
 
-Опціональні GPU-збірки (потрібен встановлений Vulkan SDK або NVIDIA CUDA Toolkit):
+Опціонально: `--features vulkan`, `--features cuda`, `--features openmp`.
 
-```powershell
-cargo build --release --features vulkan
-cargo build --release --features cuda
-```
+## Подяки, Приватність і Ліцензія
 
-## 🎧 Користування та CLI
+Побудовано на [whisper-rs](https://docs.rs/whisper-rs) (`whisper.cpp`), [silero-vad-crs](https://crates.io/crates/silero-vad-crs), [eframe / egui](https://github.com/emilk/egui), [cpal](https://github.com/RustAudio/cpal) і [tray-icon](https://github.com/tauri-apps/tray-icon). Натхненно [Wispr Flow](https://wisprflow.ai/).
 
-1. Запустіть `OpenWispr.exe` і дочекайтеся **зеленої** іконки в треї.
-2. Поставте курсор у будь-яке поле введення (браузер, IDE, Word, месенджер).
-3. Затисніть хоткей (`Ctrl+Win`), продиктуйте текст і відпустіть.
-4. Іконка стане **синьою** на час розпізнавання, після чого текст вставиться біля курсора.
-
-**Лівий клік по іконці в треї** — вікно налаштувань. **Правий клік → Вихід** — закрити програму.
-
-Прапорці CLI: `--settings` (лише вікно налаштувань), `--selftest` (тест мікрофона та розпізнавання 5 с).
-
-## 🎛️ Налаштування
-
-Зберігаються у `%APPDATA%\OpenWispr\config.json`:
-
-| Налаштування | Опис |
-|---|---|
-| **Модель Whisper** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
-| **Мова мовлення** | Фіксований код (`uk`, `ru`, `en`, `de`, …) або `auto` |
-| **Пристрій** | `CPU` або `GPU` (якщо зібрано з `vulkan` / `cuda`) |
-| **Ширина променя (Beam)** | `1` — швидше (Greedy), `5` — точніше (Beam Search) |
-| **Фільтр тиші (VAD)** | Silero VAD обрізає паузи та зменшує галюцинації |
-| **Автопунктуація** | Підказує моделі ставити коми, крапки та великі літери |
-| **Голосові команди** | «запятая», «точка», «новая строка», "comma", "new line" тощо |
-| **Власний словник** | Імена та терміни через кому |
-| **Тема та мова UI** | Темна / світла тема + 15 мов інтерфейсу (`auto` бере мову Windows) |
-
-## 🔐 Приватність і 📄 Ліцензія
-
-Аудіо записується в оперативну пам'ять, розпізнається локально на пристрої та одразу видаляється. Єдиний мережевий запит — разове завантаження обраної моделі.
-
-Ліцензія [MIT](LICENSE). Не пов'язано з Wispr Flow.
+Аудіо записується в оперативну пам'ять, розпізнається локально та одразу видаляється; єдиний мережевий запит — разове завантаження обраної GGML-моделі з Hugging Face. Ліцензія [MIT](LICENSE). Не пов'язано з Wispr Flow.
