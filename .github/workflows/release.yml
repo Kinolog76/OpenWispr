@@ -67,7 +67,8 @@ jobs:
           if-no-files-found: error
 
   build-arm64:
-    runs-on: windows-latest
+    # The runner's standalone Clang 20 works with the Visual Studio 2022 STL.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -81,7 +82,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: win-arm64-cpu
+          key: win-arm64-cpu-vs2022
 
       - name: Configure Clang + NMake toolchain for ARM64
         shell: pwsh
