@@ -8,6 +8,7 @@ mod single_instance;
 mod textproc;
 mod transcriber;
 mod tray;
+mod ui;
 mod vad;
 mod win_input;
 
