@@ -42,7 +42,16 @@ pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
     let url = format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{filename}");
     let part = models_dir().join(format!("{filename}.part"));
 
-    let response = ureq::get(&url)
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls)
+        .build()
+        .into();
+
+    let response = agent
+        .get(&url)
         .call()
         .map_err(|e| format!("failed to download model {filename}: {e}"))?;
 
