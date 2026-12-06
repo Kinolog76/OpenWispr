@@ -30,6 +30,7 @@ pub struct Config {
     pub paste_mode: bool,
     pub restore_clipboard: bool,
     pub theme: String,
+    pub ui_language: String,
 }
 
 impl Default for Config {
@@ -50,6 +51,7 @@ impl Default for Config {
             paste_mode: true,
             restore_clipboard: true,
             theme: "dark".to_string(),
+            ui_language: "auto".to_string(),
         }
     }
 }

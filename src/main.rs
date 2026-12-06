@@ -2,6 +2,7 @@
 
 mod audio;
 mod config;
+mod i18n;
 mod settings_ui;
 mod single_instance;
 mod textproc;

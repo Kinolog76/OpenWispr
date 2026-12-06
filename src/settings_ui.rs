@@ -1,9 +1,13 @@
 //! Modern DPI-aware settings window built with `eframe` (`egui`).
 
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense,
+    Stroke, Vec2, style::StyleModifier,
+};
 use std::time::{Duration, Instant};
 
 use crate::config::{self, Config};
+use crate::i18n::{self, Lang, Strings, UI_LANGUAGE_OPTIONS};
 use crate::{audio, single_instance, transcriber, tray};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -17,30 +21,26 @@ const MODELS: &[&str] = &[
     "large-v3-turbo",
 ];
 
-fn model_hint(model: &str) -> &'static str {
-    match model {
-        "tiny" => "~75 МБ · мгновенно, черновое качество",
-        "base" => "~140 МБ · очень быстро, простые фразы",
-        "small" => "~460 МБ · оптимальный баланс для CPU",
-        "medium" => "~1.5 ГБ · высокая точность, тяжелее для CPU",
-        "large-v3" => "~3.0 ГБ · максимум качества",
-        "large-v3-turbo" => "~1.6 ГБ · качество large, заметно быстрее",
-        _ => "",
-    }
-}
-
 const COMPUTES: &[&str] = &["int8", "float16", "int8_float16"];
-const LANGS: &[(&str, &str)] = &[
-    ("auto", "auto · определять автоматически"),
+const SPEECH_LANGS: &[(&str, &str)] = &[
+    ("auto", "auto"),
     ("ru", "ru · Русский"),
-    ("en", "en · English"),
     ("uk", "uk · Українська"),
+    ("be", "be · Беларуская"),
+    ("kk", "kk · Қазақша"),
+    ("uz", "uz · Oʻzbekcha"),
+    ("en", "en · English"),
     ("de", "de · Deutsch"),
     ("fr", "fr · Français"),
     ("es", "es · Español"),
     ("it", "it · Italiano"),
     ("pl", "pl · Polski"),
+    ("pt", "pt · Português"),
+    ("nl", "nl · Nederlands"),
+    ("cs", "cs · Čeština"),
+    ("ro", "ro · Română"),
 ];
+
 const MOD_KEYS: &[(&str, &str)] = &[
     ("ctrl", "Ctrl"),
     ("win", "Win"),
@@ -61,30 +61,30 @@ impl Page {
         &[Page::Recognition, Page::Text, Page::Control, Page::System]
     }
 
-    fn title(self) -> &'static str {
+    fn title(self, s: &Strings) -> &'static str {
         match self {
-            Page::Recognition => "Распознавание",
-            Page::Text => "Текст и пунктуация",
-            Page::Control => "Управление",
-            Page::System => "Система",
+            Page::Recognition => s.title_recognition,
+            Page::Text => s.title_text,
+            Page::Control => s.title_control,
+            Page::System => s.title_system,
         }
     }
 
-    fn nav_label(self) -> &'static str {
+    fn nav_label(self, s: &Strings) -> &'static str {
         match self {
-            Page::Recognition => "Распознавание",
-            Page::Text => "Текст",
-            Page::Control => "Управление",
-            Page::System => "Система",
+            Page::Recognition => s.nav_recognition,
+            Page::Text => s.nav_text,
+            Page::Control => s.nav_control,
+            Page::System => s.nav_system,
         }
     }
 
-    fn subtitle(self) -> &'static str {
+    fn subtitle(self, s: &Strings) -> &'static str {
         match self {
-            Page::Recognition => "Выбор модели Whisper, языка и параметров декодера",
-            Page::Text => "Автопунктуация, голосовые команды и пользовательский словарь",
-            Page::Control => "Горячие клавиши, режим записи и способ вставки текста",
-            Page::System => "Выбор микрофона, автозапуск и расположение файлов",
+            Page::Recognition => s.sub_recognition,
+            Page::Text => s.sub_text,
+            Page::Control => s.sub_control,
+            Page::System => s.sub_system,
         }
     }
 }
@@ -171,6 +171,7 @@ struct SettingsApp {
     saved_until: Option<Instant>,
     model_ready: bool,
     last_status_poll: Instant,
+    last_window_lang: Option<Lang>,
 }
 
 impl SettingsApp {
@@ -185,7 +186,7 @@ impl SettingsApp {
         let mic_choice = if !cfg.input_device.is_empty() && mics.contains(&cfg.input_device) {
             cfg.input_device.clone()
         } else {
-            "По умолчанию".to_string()
+            String::new()
         };
         let autostart = config::autostart_enabled();
 
@@ -201,6 +202,7 @@ impl SettingsApp {
             saved_until: None,
             model_ready: single_instance::is_model_ready_flag(),
             last_status_poll: Instant::now(),
+            last_window_lang: None,
         }
     }
 
@@ -212,17 +214,17 @@ impl SettingsApp {
         }
     }
 
+    fn resolved_lang(&self) -> Lang {
+        Lang::resolve(&self.cfg.ui_language)
+    }
+
     fn sync_derived_fields(&mut self) {
         self.cfg.language = if self.lang_choice == "auto" {
             String::new()
         } else {
             self.lang_choice.clone()
         };
-        self.cfg.input_device = if self.mic_choice == "По умолчанию" {
-            String::new()
-        } else {
-            self.mic_choice.clone()
-        };
+        self.cfg.input_device = self.mic_choice.clone();
         if self.cfg.hotkey_mods.is_empty() {
             self.cfg.hotkey_mods = vec!["ctrl".to_string(), "win".to_string()];
         }
@@ -255,7 +257,7 @@ impl SettingsApp {
             if !self.cfg.input_device.is_empty() && self.mics.contains(&self.cfg.input_device) {
                 self.cfg.input_device.clone()
             } else {
-                "По умолчанию".to_string()
+                String::new()
             };
     }
 }
@@ -291,13 +293,16 @@ fn apply_theme(ctx: &egui::Context, p: Palette) {
 
     visuals.panel_fill = p.bg_app;
     visuals.window_fill = p.bg_card;
+    visuals.window_stroke = Stroke::new(1.0, p.border);
+    visuals.window_corner_radius = CornerRadius::same(6);
+    visuals.menu_corner_radius = CornerRadius::same(5);
     visuals.extreme_bg_color = p.bg_input;
     visuals.faint_bg_color = p.bg_hover;
     visuals.override_text_color = Some(p.text);
-    visuals.selection.bg_fill = p.accent;
+    visuals.selection.bg_fill = p.accent_soft;
     visuals.selection.stroke = Stroke::new(1.0, p.accent);
 
-    let r = CornerRadius::same(8);
+    let r = CornerRadius::same(5);
     visuals.widgets.noninteractive.bg_fill = p.bg_card;
     visuals.widgets.noninteractive.weak_bg_fill = p.bg_card;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
@@ -317,7 +322,7 @@ fn apply_theme(ctx: &egui::Context, p: Palette) {
 
     visuals.widgets.active.bg_fill = p.accent_soft;
     visuals.widgets.active.weak_bg_fill = p.accent_soft;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5, p.accent);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.2, p.accent);
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.active.corner_radius = r;
 
@@ -326,27 +331,28 @@ fn apply_theme(ctx: &egui::Context, p: Palette) {
 
 fn draw_brand_badge(ui: &mut egui::Ui, p: Palette) {
     let size = Vec2::splat(34.0);
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(9), p.accent);
+    painter.rect_filled(rect, CornerRadius::same(5), p.accent);
     let c = rect.center();
     let white = Color32::WHITE;
-    // Capsule
     painter.rect_filled(
         Rect::from_center_size(Pos2::new(c.x, c.y - 3.0), Vec2::new(8.0, 14.0)),
         CornerRadius::same(4),
         white,
     );
-    // Stand + base
     painter.line_segment(
         [Pos2::new(c.x, c.y + 5.0), Pos2::new(c.x, c.y + 10.0)],
         Stroke::new(2.0, white),
     );
     painter.line_segment(
-        [Pos2::new(c.x - 5.0, c.y + 10.0), Pos2::new(c.x + 5.0, c.y + 10.0)],
+        [
+            Pos2::new(c.x - 5.0, c.y + 10.0),
+            Pos2::new(c.x + 5.0, c.y + 10.0),
+        ],
         Stroke::new(2.0, white),
     );
 }
@@ -376,7 +382,7 @@ fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: Color
         Page::Text => {
             painter.rect_stroke(
                 Rect::from_center_size(center, Vec2::splat(13.0)),
-                CornerRadius::same(3),
+                CornerRadius::same(2),
                 s,
                 egui::StrokeKind::Middle,
             );
@@ -420,9 +426,107 @@ fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: Color
     }
 }
 
+fn draw_chevron_icon(ui: &egui::Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, is_open: bool) {
+    let c = rect.center();
+    let dx = 4.0_f32;
+    let dy = 2.2_f32;
+    let stroke = Stroke::new(1.6, visuals.fg_stroke.color);
+    let pts = if is_open {
+        [
+            Pos2::new(c.x - dx, c.y + dy),
+            Pos2::new(c.x, c.y - dy),
+            Pos2::new(c.x + dx, c.y + dy),
+        ]
+    } else {
+        [
+            Pos2::new(c.x - dx, c.y - dy),
+            Pos2::new(c.x, c.y + dy),
+            Pos2::new(c.x + dx, c.y - dy),
+        ]
+    };
+    ui.painter().line_segment([pts[0], pts[1]], stroke);
+    ui.painter().line_segment([pts[1], pts[2]], stroke);
+}
+
+fn select_row(ui: &mut egui::Ui, p: Palette, selected: bool, label: &str) -> bool {
+    let desired = Vec2::new(ui.available_width().max(120.0), 28.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let bg = if selected {
+            p.accent_soft
+        } else if resp.hovered() {
+            p.bg_hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        if bg != Color32::TRANSPARENT {
+            ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
+        }
+        let text_col = if selected { p.accent } else { p.text };
+        let text_rect = Rect::from_min_max(
+            Pos2::new(rect.left() + 10.0, rect.top()),
+            Pos2::new(rect.right() - 24.0, rect.bottom()),
+        );
+        ui.painter().with_clip_rect(text_rect).text(
+            Pos2::new(rect.left() + 10.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(13.0),
+            text_col,
+        );
+        if selected {
+            ui.painter().text(
+                Pos2::new(rect.right() - 10.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                "✓",
+                FontId::proportional(12.5),
+                p.accent,
+            );
+        }
+    }
+    resp.clicked()
+}
+
+fn custom_select<T: PartialEq + Clone>(
+    ui: &mut egui::Ui,
+    p: Palette,
+    id: &str,
+    width: f32,
+    current: &mut T,
+    selected_label: &str,
+    items: impl IntoIterator<Item = (T, String)>,
+) {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = Vec2::new(10.0, 6.0);
+        let popup_mod = StyleModifier::new(move |style| {
+            style.spacing.item_spacing = Vec2::new(0.0, 2.0);
+            style.visuals.widgets.noninteractive.bg_fill = p.bg_card;
+            style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+            style.visuals.menu_corner_radius = CornerRadius::same(5);
+        });
+
+        egui::ComboBox::from_id_salt(id)
+            .width(width)
+            .height(300.0)
+            .truncate()
+            .selected_text(RichText::new(selected_label).size(13.0).color(p.text))
+            .icon(draw_chevron_icon)
+            .popup_style(popup_mod)
+            .show_ui(ui, |ui| {
+                ui.set_min_width((width - 8.0).max(110.0));
+                for (val, label) in items {
+                    let is_sel = *current == val;
+                    if select_row(ui, p, is_sel, &label) {
+                        *current = val;
+                    }
+                }
+            });
+    });
+}
+
 fn toggle_switch(ui: &mut egui::Ui, p: Palette, on: &mut bool) -> egui::Response {
-    let desired_size = Vec2::new(44.0, 24.0);
-    let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+    let desired_size = Vec2::new(42.0, 22.0);
+    let (rect, mut response) = ui.allocate_exact_size(desired_size, Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
@@ -446,7 +550,7 @@ fn card(ui: &mut egui::Ui, p: Palette, add_contents: impl FnOnce(&mut egui::Ui))
     egui::Frame::new()
         .fill(p.bg_card)
         .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(6))
         .inner_margin(egui::Margin::symmetric(18, 16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -464,14 +568,14 @@ fn setting_row(
 ) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.set_max_width(320.0);
+            ui.set_max_width(310.0);
             ui.label(RichText::new(title).strong().size(13.5).color(p.text));
             if !hint.is_empty() {
                 ui.add_space(2.0);
                 ui.label(RichText::new(hint).size(11.5).color(p.muted));
             }
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             add_control(ui);
         });
     });
@@ -491,8 +595,8 @@ fn row_divider(ui: &mut egui::Ui, p: Palette) {
 fn status_pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
     egui::Frame::new()
         .fill(bg)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(egui::Margin::symmetric(10, 4))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(9, 4))
         .show(ui, |ui| {
             ui.label(RichText::new(text).size(11.5).strong().color(fg));
         });
@@ -507,20 +611,19 @@ fn selectable_card(
 ) -> bool {
     let bg = if selected { p.accent_soft } else { p.bg_input };
     let stroke = if selected {
-        Stroke::new(1.5, p.accent)
+        Stroke::new(1.4, p.accent)
     } else {
         Stroke::new(1.0, p.border)
     };
     let resp = egui::Frame::new()
         .fill(bg)
         .stroke(stroke)
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(5))
         .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                let (dot_rect, _) =
-                    ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 if selected {
                     ui.painter().circle_filled(dot_rect.center(), 7.0, p.accent);
                     ui.painter()
@@ -537,15 +640,15 @@ fn selectable_card(
             });
         })
         .response;
-    ui.interact(resp.rect, resp.id, egui::Sense::click()).clicked()
+    ui.interact(resp.rect, resp.id, Sense::click()).clicked()
 }
 
 fn format_bytes(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
     if mb >= 1000.0 {
-        format!("{:.2} ГБ", mb / 1024.0)
+        format!("{:.2} GB", mb / 1024.0)
     } else {
-        format!("{:.0} МБ", mb)
+        format!("{:.0} MB", mb)
     }
 }
 
@@ -561,12 +664,20 @@ impl eframe::App for SettingsApp {
         }
         ui.ctx().request_repaint_after(Duration::from_millis(800));
 
+        let lang = self.resolved_lang();
+        let s = i18n::strings(lang);
+        if self.last_window_lang != Some(lang) {
+            self.last_window_lang = Some(lang);
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(s.window_title.to_string()));
+        }
+
         let p = self.palette();
         apply_theme(ui.ctx(), p);
 
         // Sidebar
         egui::Panel::left("sidebar")
-            .exact_size(218.0)
+            .exact_size(224.0)
             .resizable(false)
             .frame(
                 egui::Frame::new()
@@ -581,7 +692,7 @@ impl eframe::App for SettingsApp {
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("OpenWispr").strong().size(16.0).color(p.text));
-                        ui.label(RichText::new("голосовой ввод").size(11.5).color(p.muted));
+                        ui.label(RichText::new(s.brand_subtitle).size(11.5).color(p.muted));
                     });
                 });
 
@@ -595,13 +706,13 @@ impl eframe::App for SettingsApp {
 
                     let (rect, resp) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), 38.0),
-                        egui::Sense::click(),
+                        Sense::click(),
                     );
                     if resp.hovered() && !active {
                         ui.painter()
-                            .rect_filled(rect, CornerRadius::same(8), p.bg_hover);
+                            .rect_filled(rect, CornerRadius::same(5), p.bg_hover);
                     } else if active {
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+                        ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
                     }
 
                     let icon_center = Pos2::new(rect.left() + 18.0, rect.center().y);
@@ -609,9 +720,9 @@ impl eframe::App for SettingsApp {
 
                     ui.painter().text(
                         Pos2::new(rect.left() + 36.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        pg.nav_label(),
-                        egui::FontId::proportional(13.5),
+                        Align2::LEFT_CENTER,
+                        pg.nav_label(s),
+                        FontId::proportional(13.5),
                         if active { p.text } else { p.muted },
                     );
 
@@ -621,68 +732,111 @@ impl eframe::App for SettingsApp {
                     ui.add_space(4.0);
                 }
 
-                // Bottom status + theme switcher
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(
-                        RichText::new(format!("v{VERSION} · Rust"))
-                            .size(11.0)
-                            .color(p.faint),
-                    );
-                    ui.add_space(8.0);
-
-                    let theme_label = if p.is_dark {
-                        "☀ Светлая тема"
-                    } else {
-                        "🌙 Тёмная тема"
-                    };
-                    let theme_btn = egui::Button::new(
-                        RichText::new(theme_label).size(12.0).color(p.muted),
-                    )
-                    .fill(p.bg_input)
-                    .stroke(Stroke::new(1.0, p.border))
-                    .corner_radius(CornerRadius::same(8))
-                    .min_size(Vec2::new(ui.available_width(), 30.0));
-                    if ui.add(theme_btn).clicked() {
-                        self.cfg.theme = if p.is_dark {
-                            "light".to_string()
-                        } else {
-                            "dark".to_string()
-                        };
-                    }
-
-                    ui.add_space(10.0);
-
-                    // Engine status card in sidebar
-                    egui::Frame::new()
-                        .fill(p.bg_input)
-                        .stroke(Stroke::new(1.0, p.border))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(egui::Margin::symmetric(10, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            let (dot_col, status_txt) = if self.model_ready {
-                                (p.success, "Модель активна")
-                            } else {
-                                (p.warning, "Ожидание / загрузка")
-                            };
-                            ui.horizontal(|ui| {
-                                let (r, _) =
-                                    ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                                ui.painter().circle_filled(r.center(), 4.0, dot_col);
-                                ui.label(RichText::new(status_txt).size(11.5).strong().color(p.text));
-                            });
-                            let hk = MOD_KEYS
-                                .iter()
-                                .filter(|(k, _)| self.cfg.hotkey_mods.iter().any(|m| m == k))
-                                .map(|(_, l)| *l)
-                                .collect::<Vec<_>>()
-                                .join("+");
-                            ui.label(
-                                RichText::new(format!("Хоткей: {hk} · {}", self.cfg.model_size))
+                // Bottom area: Engine status -> Theme toggle -> UI Language select -> Version
+                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+                    ui.vertical(|ui| {
+                        // Engine status card
+                        egui::Frame::new()
+                            .fill(p.bg_input)
+                            .stroke(Stroke::new(1.0, p.border))
+                            .corner_radius(CornerRadius::same(5))
+                            .inner_margin(egui::Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                let (dot_col, status_txt) = if self.model_ready {
+                                    (p.success, s.model_active)
+                                } else {
+                                    (p.warning, s.model_loading_short)
+                                };
+                                ui.horizontal(|ui| {
+                                    let (r, _) =
+                                        ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                                    ui.painter().circle_filled(r.center(), 4.0, dot_col);
+                                    ui.label(
+                                        RichText::new(status_txt).size(11.5).strong().color(p.text),
+                                    );
+                                });
+                                let hk = MOD_KEYS
+                                    .iter()
+                                    .filter(|(k, _)| self.cfg.hotkey_mods.iter().any(|m| m == k))
+                                    .map(|(_, l)| *l)
+                                    .collect::<Vec<_>>()
+                                    .join("+");
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: {hk} · {}",
+                                        s.hotkey_prefix, self.cfg.model_size
+                                    ))
                                     .size(11.0)
                                     .color(p.muted),
-                            );
+                                );
+                            });
+
+                        ui.add_space(8.0);
+
+                        // Theme toggle button
+                        let theme_label = if p.is_dark {
+                            s.theme_to_light
+                        } else {
+                            s.theme_to_dark
+                        };
+                        let theme_btn = egui::Button::new(
+                            RichText::new(theme_label).size(12.5).color(p.text),
+                        )
+                        .fill(p.bg_input)
+                        .stroke(Stroke::new(1.0, p.border))
+                        .corner_radius(CornerRadius::same(5))
+                        .min_size(Vec2::new(ui.available_width(), 32.0));
+                        if ui.add(theme_btn).clicked() {
+                            self.cfg.theme = if p.is_dark {
+                                "light".to_string()
+                            } else {
+                                "dark".to_string()
+                            };
+                        }
+
+                        ui.add_space(6.0);
+
+                        // UI Language selector directly below theme toggle
+                        let selected_ui_lang_label = if self.cfg.ui_language == "auto"
+                            || self.cfg.ui_language.is_empty()
+                        {
+                            lang.auto_label().to_string()
+                        } else {
+                            UI_LANGUAGE_OPTIONS
+                                .iter()
+                                .find(|(code, _)| *code == self.cfg.ui_language)
+                                .map(|(_, label)| (*label).to_string())
+                                .unwrap_or_else(|| self.cfg.ui_language.clone())
+                        };
+
+                        let lang_items = UI_LANGUAGE_OPTIONS.iter().map(|&(code, label)| {
+                            let display = if code == "auto" {
+                                lang.auto_label().to_string()
+                            } else {
+                                label.to_string()
+                            };
+                            (code.to_string(), display)
                         });
+
+                        custom_select(
+                            ui,
+                            p,
+                            "ui_language_sidebar",
+                            ui.available_width(),
+                            &mut self.cfg.ui_language,
+                            &selected_ui_lang_label,
+                            lang_items,
+                        );
+
+                        ui.add_space(8.0);
+
+                        ui.label(
+                            RichText::new(format!("{} · v{VERSION} · Rust", s.ui_lang_label))
+                                .size(11.0)
+                                .color(p.faint),
+                        );
+                    });
                 });
             });
 
@@ -699,22 +853,22 @@ impl eframe::App for SettingsApp {
                 ui.horizontal(|ui| {
                     if let Some(until) = self.saved_until {
                         if Instant::now() < until {
-                            status_pill(ui, "✓ Сохранено", p.success, p.success_soft);
+                            status_pill(ui, s.status_saved, p.success, p.success_soft);
                             ui.ctx().request_repaint_after(Duration::from_millis(200));
                         } else {
                             self.saved_until = None;
                         }
                     } else if dirty {
-                        status_pill(ui, "● Есть несохранённые изменения", p.warning, p.warning_soft);
+                        status_pill(ui, s.status_unsaved, p.warning, p.warning_soft);
                     }
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let close_btn = egui::Button::new(
-                            RichText::new("Закрыть").size(13.0).color(p.muted),
+                            RichText::new(s.btn_close).size(13.0).color(p.muted),
                         )
                         .fill(p.bg_input)
                         .stroke(Stroke::new(1.0, p.border))
-                        .corner_radius(CornerRadius::same(8))
+                        .corner_radius(CornerRadius::same(5))
                         .min_size(Vec2::new(96.0, 34.0));
                         if ui.add(close_btn).clicked() {
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -723,13 +877,13 @@ impl eframe::App for SettingsApp {
                         ui.add_space(8.0);
 
                         let save_btn = egui::Button::new(
-                            RichText::new("Сохранить")
+                            RichText::new(s.btn_save)
                                 .strong()
                                 .size(13.0)
                                 .color(Color32::WHITE),
                         )
                         .fill(if dirty { p.accent } else { p.accent_hover })
-                        .corner_radius(CornerRadius::same(8))
+                        .corner_radius(CornerRadius::same(5))
                         .min_size(Vec2::new(112.0, 34.0));
                         if ui.add(save_btn).clicked() {
                             self.save();
@@ -738,10 +892,10 @@ impl eframe::App for SettingsApp {
                         if dirty {
                             ui.add_space(8.0);
                             let reset_btn = egui::Button::new(
-                                RichText::new("Сбросить").size(12.5).color(p.muted),
+                                RichText::new(s.btn_reset).size(12.5).color(p.muted),
                             )
                             .fill(Color32::TRANSPARENT)
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(5))
                             .min_size(Vec2::new(84.0, 34.0));
                             if ui.add(reset_btn).clicked() {
                                 self.reset_unsaved();
@@ -756,13 +910,13 @@ impl eframe::App for SettingsApp {
             .frame(egui::Frame::new().fill(p.bg_app).inner_margin(egui::Margin::symmetric(26, 20)))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new(self.page.title())
+                    RichText::new(self.page.title(s))
                         .strong()
                         .size(22.0)
                         .color(p.text),
                 );
                 ui.add_space(2.0);
-                ui.label(RichText::new(self.page.subtitle()).size(12.5).color(p.muted));
+                ui.label(RichText::new(self.page.subtitle(s)).size(12.5).color(p.muted));
                 ui.add_space(16.0);
 
                 egui::ScrollArea::vertical().show(ui, |ui| match self.page {
@@ -774,34 +928,32 @@ impl eframe::App for SettingsApp {
                             setting_row(
                                 ui,
                                 p,
-                                "Модель Whisper",
-                                model_hint(&self.cfg.model_size),
+                                s.lbl_model,
+                                i18n::model_hint(s, &self.cfg.model_size),
                                 |ui| {
                                     ui.vertical(|ui| {
-                                        egui::ComboBox::from_id_salt("model")
-                                            .width(180.0)
-                                            .selected_text(&self.cfg.model_size)
-                                            .show_ui(ui, |ui| {
-                                                for &m in MODELS {
-                                                    ui.selectable_value(
-                                                        &mut self.cfg.model_size,
-                                                        m.to_string(),
-                                                        m,
-                                                    );
-                                                }
-                                            });
-                                        ui.add_space(4.0);
+                                        let sel = self.cfg.model_size.clone();
+                                        custom_select(
+                                            ui,
+                                            p,
+                                            "model",
+                                            190.0,
+                                            &mut self.cfg.model_size,
+                                            &sel,
+                                            MODELS.iter().map(|&m| (m.to_string(), m.to_string())),
+                                        );
+                                        ui.add_space(5.0);
                                         if let Some(sz) = cached_bytes {
                                             status_pill(
                                                 ui,
-                                                &format!("✓ В кэше ({})", format_bytes(sz)),
+                                                &format!("{} ({})", s.badge_cached, format_bytes(sz)),
                                                 p.success,
                                                 p.success_soft,
                                             );
                                         } else {
                                             status_pill(
                                                 ui,
-                                                "⬇ Скачается при запуске",
+                                                s.badge_download,
                                                 p.warning,
                                                 p.warning_soft,
                                             );
@@ -812,31 +964,38 @@ impl eframe::App for SettingsApp {
 
                             row_divider(ui, p);
 
-                            let lang_display = LANGS
-                                .iter()
-                                .find(|(code, _)| *code == self.lang_choice)
-                                .map(|(_, label)| *label)
-                                .unwrap_or(self.lang_choice.as_str())
-                                .to_string();
+                            let lang_display = if self.lang_choice == "auto" {
+                                s.lang_auto_option.to_string()
+                            } else {
+                                SPEECH_LANGS
+                                    .iter()
+                                    .find(|(code, _)| *code == self.lang_choice)
+                                    .map(|(_, label)| (*label).to_string())
+                                    .unwrap_or_else(|| self.lang_choice.clone())
+                            };
 
                             setting_row(
                                 ui,
                                 p,
-                                "Язык речи",
-                                "Фиксированный код языка быстрее и точнее автоопределения.",
+                                s.lbl_speech_lang,
+                                s.hint_speech_lang,
                                 |ui| {
-                                    egui::ComboBox::from_id_salt("lang")
-                                        .width(210.0)
-                                        .selected_text(lang_display)
-                                        .show_ui(ui, |ui| {
-                                            for &(code, label) in LANGS {
-                                                ui.selectable_value(
-                                                    &mut self.lang_choice,
-                                                    code.to_string(),
-                                                    label,
-                                                );
-                                            }
-                                        });
+                                    custom_select(
+                                        ui,
+                                        p,
+                                        "speech_lang",
+                                        215.0,
+                                        &mut self.lang_choice,
+                                        &lang_display,
+                                        SPEECH_LANGS.iter().map(|&(code, label)| {
+                                            let disp = if code == "auto" {
+                                                s.lang_auto_option.to_string()
+                                            } else {
+                                                label.to_string()
+                                            };
+                                            (code.to_string(), disp)
+                                        }),
+                                    );
                                 },
                             );
 
@@ -845,8 +1004,8 @@ impl eframe::App for SettingsApp {
                             setting_row(
                                 ui,
                                 p,
-                                "Устройство вычислений",
-                                "GPU работает при сборке с фичами vulkan или cuda; иначе CPU.",
+                                s.lbl_device,
+                                s.hint_device,
                                 |ui| {
                                     ui.horizontal(|ui| {
                                         for (val, label) in [("cpu", "CPU"), ("cuda", "GPU")] {
@@ -855,14 +1014,18 @@ impl eframe::App for SettingsApp {
                                                 RichText::new(label)
                                                     .strong()
                                                     .size(12.5)
-                                                    .color(if active { Color32::WHITE } else { p.muted }),
+                                                    .color(if active {
+                                                        Color32::WHITE
+                                                    } else {
+                                                        p.muted
+                                                    }),
                                             )
                                             .fill(if active { p.accent } else { p.bg_input })
                                             .stroke(Stroke::new(
                                                 1.0,
                                                 if active { p.accent } else { p.border },
                                             ))
-                                            .corner_radius(CornerRadius::same(7))
+                                            .corner_radius(CornerRadius::same(4))
                                             .min_size(Vec2::new(66.0, 28.0));
                                             if ui.add(btn).clicked() {
                                                 self.cfg.device = val.to_string();
@@ -877,21 +1040,19 @@ impl eframe::App for SettingsApp {
                             setting_row(
                                 ui,
                                 p,
-                                "Точность квантизации",
-                                "Параметр совместимости профиля (int8 для CPU, float16 для GPU).",
+                                s.lbl_compute,
+                                s.hint_compute,
                                 |ui| {
-                                    egui::ComboBox::from_id_salt("compute")
-                                        .width(160.0)
-                                        .selected_text(&self.cfg.compute_type)
-                                        .show_ui(ui, |ui| {
-                                            for &c in COMPUTES {
-                                                ui.selectable_value(
-                                                    &mut self.cfg.compute_type,
-                                                    c.to_string(),
-                                                    c,
-                                                );
-                                            }
-                                        });
+                                    let sel = self.cfg.compute_type.clone();
+                                    custom_select(
+                                        ui,
+                                        p,
+                                        "compute",
+                                        165.0,
+                                        &mut self.cfg.compute_type,
+                                        &sel,
+                                        COMPUTES.iter().map(|&c| (c.to_string(), c.to_string())),
+                                    );
                                 },
                             );
                         });
@@ -900,8 +1061,8 @@ impl eframe::App for SettingsApp {
                             setting_row(
                                 ui,
                                 p,
-                                "Ширина луча (Beam size)",
-                                "1 — максимально быстро (Greedy), 5 — точнее (Beam Search).",
+                                s.lbl_beam,
+                                s.hint_beam,
                                 |ui| {
                                     ui.horizontal(|ui| {
                                         for b in 1..=5_u32 {
@@ -910,14 +1071,18 @@ impl eframe::App for SettingsApp {
                                                 RichText::new(b.to_string())
                                                     .strong()
                                                     .size(13.0)
-                                                    .color(if active { Color32::WHITE } else { p.muted }),
+                                                    .color(if active {
+                                                        Color32::WHITE
+                                                    } else {
+                                                        p.muted
+                                                    }),
                                             )
                                             .fill(if active { p.accent } else { p.bg_input })
                                             .stroke(Stroke::new(
                                                 1.0,
                                                 if active { p.accent } else { p.border },
                                             ))
-                                            .corner_radius(CornerRadius::same(7))
+                                            .corner_radius(CornerRadius::same(4))
                                             .min_size(Vec2::new(32.0, 28.0));
                                             if ui.add(btn).clicked() {
                                                 self.cfg.beam_size = b;
@@ -929,56 +1094,36 @@ impl eframe::App for SettingsApp {
 
                             row_divider(ui, p);
 
-                            setting_row(
-                                ui,
-                                p,
-                                "Фильтр тишины (Silero VAD)",
-                                "Вырезает паузы до распознавания — меньше галлюцинаций и быстрее ответ.",
-                                |ui| {
-                                    toggle_switch(ui, p, &mut self.cfg.vad_filter);
-                                },
-                            );
+                            setting_row(ui, p, s.lbl_vad, s.hint_vad, |ui| {
+                                toggle_switch(ui, p, &mut self.cfg.vad_filter);
+                            });
                         });
                     }
                     Page::Text => {
                         card(ui, p, |ui| {
-                            setting_row(
-                                ui,
-                                p,
-                                "Автопунктуация",
-                                "Подсказывает модели расставлять запятые, точки и заглавные буквы.",
-                                |ui| {
-                                    toggle_switch(ui, p, &mut self.cfg.auto_punctuation);
-                                },
-                            );
+                            setting_row(ui, p, s.lbl_auto_punct, s.hint_auto_punct, |ui| {
+                                toggle_switch(ui, p, &mut self.cfg.auto_punctuation);
+                            });
 
                             row_divider(ui, p);
 
-                            setting_row(
-                                ui,
-                                p,
-                                "Голосовые команды пунктуации",
-                                "Распознаёт слова вроде «запятая», «точка», «новая строка» и заменяет на знаки.",
-                                |ui| {
-                                    toggle_switch(ui, p, &mut self.cfg.spoken_punctuation);
-                                },
-                            );
+                            setting_row(ui, p, s.lbl_spoken_punct, s.hint_spoken_punct, |ui| {
+                                toggle_switch(ui, p, &mut self.cfg.spoken_punctuation);
+                            });
 
                             if self.cfg.spoken_punctuation {
                                 ui.add_space(10.0);
                                 egui::Frame::new()
                                     .fill(p.bg_input)
                                     .stroke(Stroke::new(1.0, p.border))
-                                    .corner_radius(CornerRadius::same(8))
+                                    .corner_radius(CornerRadius::same(5))
                                     .inner_margin(egui::Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
                                         ui.label(
-                                            RichText::new(
-                                                "Поддерживаются: «запятая» (,), «точка» (.), «вопросительный знак» (?), «восклицательный знак» (!), «двоеточие» (:), «тире» (—), «новая строка» (↵), «новый абзац» (↵↵), а также английские аналоги.",
-                                            )
-                                            .size(11.5)
-                                            .color(p.muted),
+                                            RichText::new(s.spoken_punct_examples)
+                                                .size(11.5)
+                                                .color(p.muted),
                                         );
                                     });
                             }
@@ -986,25 +1131,19 @@ impl eframe::App for SettingsApp {
 
                         card(ui, p, |ui| {
                             ui.label(
-                                RichText::new("Пользовательский словарь")
+                                RichText::new(s.lbl_custom_dict)
                                     .strong()
                                     .size(13.5)
                                     .color(p.text),
                             );
                             ui.add_space(2.0);
-                            ui.label(
-                                RichText::new(
-                                    "Имена, бренды и термины через запятую — передаются как подсказка модели.",
-                                )
-                                .size(11.5)
-                                .color(p.muted),
-                            );
+                            ui.label(RichText::new(s.hint_custom_dict).size(11.5).color(p.muted));
                             ui.add_space(8.0);
                             ui.add(
                                 egui::TextEdit::multiline(&mut self.cfg.custom_words)
                                     .desired_rows(3)
                                     .desired_width(f32::INFINITY)
-                                    .hint_text("Например: Kubernetes, OpenWispr, деплой, пул-реквест"),
+                                    .hint_text(s.placeholder_custom_dict),
                             );
                         });
                     }
@@ -1020,34 +1159,27 @@ impl eframe::App for SettingsApp {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label(
-                                        RichText::new("Комбинация горячих клавиш")
+                                        RichText::new(s.lbl_hotkey)
                                             .strong()
                                             .size(13.5)
                                             .color(p.text),
                                     );
                                     ui.label(
-                                        RichText::new(
-                                            "Выберите один или несколько модификаторов.",
-                                        )
-                                        .size(11.5)
-                                        .color(p.muted),
+                                        RichText::new(s.hint_hotkey).size(11.5).color(p.muted),
                                     );
                                 });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        status_pill(
-                                            ui,
-                                            if combo_text.is_empty() {
-                                                "Не выбрано"
-                                            } else {
-                                                &combo_text
-                                            },
-                                            p.accent,
-                                            p.accent_soft,
-                                        );
-                                    },
-                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    status_pill(
+                                        ui,
+                                        if combo_text.is_empty() {
+                                            s.hotkey_none
+                                        } else {
+                                            &combo_text
+                                        },
+                                        p.accent,
+                                        p.accent_soft,
+                                    );
+                                });
                             });
 
                             ui.add_space(12.0);
@@ -1064,7 +1196,7 @@ impl eframe::App for SettingsApp {
                                         1.0,
                                         if selected { p.accent } else { p.border },
                                     ))
-                                    .corner_radius(CornerRadius::same(8))
+                                    .corner_radius(CornerRadius::same(4))
                                     .min_size(Vec2::new(76.0, 34.0));
                                     if ui.add(chip).clicked() {
                                         if selected {
@@ -1082,7 +1214,7 @@ impl eframe::App for SettingsApp {
 
                         card(ui, p, |ui| {
                             ui.label(
-                                RichText::new("Режим записи")
+                                RichText::new(s.lbl_rec_mode)
                                     .strong()
                                     .size(13.5)
                                     .color(p.text),
@@ -1092,8 +1224,8 @@ impl eframe::App for SettingsApp {
                                 ui,
                                 p,
                                 self.cfg.push_to_talk,
-                                "Зажать и держать (Push-to-Talk)",
-                                "Запись идёт пока нажаты клавиши, распознавание стартует при отпускании.",
+                                s.ptt_title,
+                                s.ptt_desc,
                             ) {
                                 self.cfg.push_to_talk = true;
                             }
@@ -1102,8 +1234,8 @@ impl eframe::App for SettingsApp {
                                 ui,
                                 p,
                                 !self.cfg.push_to_talk,
-                                "Переключатель (Нажал — начал, нажал — закончил)",
-                                "Удобно для длинной диктовки без удержания клавиш.",
+                                s.toggle_title,
+                                s.toggle_desc,
                             ) {
                                 self.cfg.push_to_talk = false;
                             }
@@ -1111,7 +1243,7 @@ impl eframe::App for SettingsApp {
 
                         card(ui, p, |ui| {
                             ui.label(
-                                RichText::new("Вставка распознанного текста")
+                                RichText::new(s.lbl_insert_mode)
                                     .strong()
                                     .size(13.5)
                                     .color(p.text),
@@ -1121,8 +1253,8 @@ impl eframe::App for SettingsApp {
                                 ui,
                                 p,
                                 self.cfg.paste_mode,
-                                "Через буфер обмена (Ctrl+V)",
-                                "Быстро и надёжно работает с кириллицей и эмодзи при любой раскладке.",
+                                s.paste_title,
+                                s.paste_desc,
                             ) {
                                 self.cfg.paste_mode = true;
                             }
@@ -1131,85 +1263,71 @@ impl eframe::App for SettingsApp {
                                 ui,
                                 p,
                                 !self.cfg.paste_mode,
-                                "Посимвольный ввод (SendInput Unicode)",
-                                "Печатает текст напрямую, не затрагивая буфер обмена.",
+                                s.type_title,
+                                s.type_desc,
                             ) {
                                 self.cfg.paste_mode = false;
                             }
 
                             if self.cfg.paste_mode {
                                 row_divider(ui, p);
-                                setting_row(
-                                    ui,
-                                    p,
-                                    "Восстанавливать буфер обмена",
-                                    "Возвращает предыдущее содержимое буфера после вставки текста.",
-                                    |ui| {
-                                        toggle_switch(ui, p, &mut self.cfg.restore_clipboard);
-                                    },
-                                );
+                                setting_row(ui, p, s.lbl_restore_clip, s.hint_restore_clip, |ui| {
+                                    toggle_switch(ui, p, &mut self.cfg.restore_clipboard);
+                                });
                             }
                         });
                     }
                     Page::System => {
                         card(ui, p, |ui| {
-                            let mut mic_list = vec!["По умолчанию".to_string()];
-                            mic_list.extend(self.mics.iter().cloned());
+                            let mut mic_items = vec![(String::new(), s.mic_default.to_string())];
+                            for m in &self.mics {
+                                mic_items.push((m.clone(), m.clone()));
+                            }
+                            let mic_label = if self.mic_choice.is_empty() {
+                                s.mic_default.to_string()
+                            } else {
+                                self.mic_choice.clone()
+                            };
 
-                            setting_row(
-                                ui,
-                                p,
-                                "Микрофон",
-                                "«По умолчанию» использует системное устройство записи Windows.",
-                                |ui| {
-                                    ui.horizontal(|ui| {
-                                        let refresh_btn = egui::Button::new(
-                                            RichText::new("↻").size(14.0).color(p.muted),
-                                        )
-                                        .fill(p.bg_input)
-                                        .stroke(Stroke::new(1.0, p.border))
-                                        .corner_radius(CornerRadius::same(7))
-                                        .min_size(Vec2::new(30.0, 28.0));
-                                        if ui
-                                            .add(refresh_btn)
-                                            .on_hover_text("Обновить список микрофонов")
-                                            .clicked()
-                                        {
-                                            self.mics = audio::list_input_devices();
-                                        }
+                            setting_row(ui, p, s.lbl_mic, s.hint_mic, |ui| {
+                                ui.horizontal(|ui| {
+                                    let refresh_btn = egui::Button::new(
+                                        RichText::new("↻").size(14.0).color(p.muted),
+                                    )
+                                    .fill(p.bg_input)
+                                    .stroke(Stroke::new(1.0, p.border))
+                                    .corner_radius(CornerRadius::same(4))
+                                    .min_size(Vec2::new(30.0, 28.0));
+                                    if ui
+                                        .add(refresh_btn)
+                                        .on_hover_text(s.mic_refresh_tip)
+                                        .clicked()
+                                    {
+                                        self.mics = audio::list_input_devices();
+                                    }
 
-                                        egui::ComboBox::from_id_salt("mic")
-                                            .width(230.0)
-                                            .selected_text(&self.mic_choice)
-                                            .show_ui(ui, |ui| {
-                                                for m in &mic_list {
-                                                    ui.selectable_value(
-                                                        &mut self.mic_choice,
-                                                        m.clone(),
-                                                        m,
-                                                    );
-                                                }
-                                            });
-                                    });
-                                },
-                            );
+                                    custom_select(
+                                        ui,
+                                        p,
+                                        "mic",
+                                        230.0,
+                                        &mut self.mic_choice,
+                                        &mic_label,
+                                        mic_items,
+                                    );
+                                });
+                            });
 
                             row_divider(ui, p);
 
-                            setting_row(
-                                ui,
-                                p,
-                                "Запуск вместе с Windows",
-                                "Тихий запуск в системный трей при входе в систему.",
-                                |ui| {
-                                    toggle_switch(ui, p, &mut self.autostart);
-                                },
-                            );
+                            setting_row(ui, p, s.lbl_autostart, s.hint_autostart, |ui| {
+                                toggle_switch(ui, p, &mut self.autostart);
+                            });
                         });
 
                         card(ui, p, |ui| {
                             ui.label(
-                                RichText::new("Файлы и кэш")
+                                RichText::new(s.lbl_files)
                                     .strong()
                                     .size(13.5)
                                     .color(p.text),
@@ -1217,8 +1335,10 @@ impl eframe::App for SettingsApp {
                             ui.add_space(4.0);
                             ui.label(
                                 RichText::new(format!(
-                                    "Конфиг: {}\nМодели: {}",
+                                    "{}: {}\n{}: {}",
+                                    s.lbl_config_path,
                                     config::config_path().display(),
+                                    s.lbl_models_path,
                                     transcriber::models_dir().display()
                                 ))
                                 .size(11.5)
@@ -1227,11 +1347,11 @@ impl eframe::App for SettingsApp {
                             ui.add_space(10.0);
                             ui.horizontal(|ui| {
                                 let b1 = egui::Button::new(
-                                    RichText::new("Открыть папку моделей").size(12.5).color(p.text),
+                                    RichText::new(s.btn_open_models).size(12.5).color(p.text),
                                 )
                                 .fill(p.bg_input)
                                 .stroke(Stroke::new(1.0, p.border))
-                                .corner_radius(CornerRadius::same(8))
+                                .corner_radius(CornerRadius::same(5))
                                 .min_size(Vec2::new(165.0, 32.0));
                                 if ui.add(b1).clicked() {
                                     open_in_explorer(&transcriber::models_dir());
@@ -1240,13 +1360,11 @@ impl eframe::App for SettingsApp {
                                 ui.add_space(8.0);
 
                                 let b2 = egui::Button::new(
-                                    RichText::new("Открыть папку настроек")
-                                        .size(12.5)
-                                        .color(p.text),
+                                    RichText::new(s.btn_open_config).size(12.5).color(p.text),
                                 )
                                 .fill(p.bg_input)
                                 .stroke(Stroke::new(1.0, p.border))
-                                .corner_radius(CornerRadius::same(8))
+                                .corner_radius(CornerRadius::same(5))
                                 .min_size(Vec2::new(175.0, 32.0));
                                 if ui.add(b2).clicked() {
                                     open_in_explorer(&config::config_dir());
@@ -1260,16 +1378,18 @@ impl eframe::App for SettingsApp {
 }
 
 pub fn run_settings_window() {
+    let cfg = config::load();
+    let initial_title = i18n::strings(Lang::resolve(&cfg.ui_language)).window_title;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(single_instance::SETTINGS_WINDOW_TITLE)
-            .with_inner_size([840.0, 650.0])
+            .with_title(initial_title)
+            .with_inner_size([840.0, 660.0])
             .with_min_inner_size([740.0, 560.0]),
         ..Default::default()
     };
 
     let _ = eframe::run_native(
-        single_instance::SETTINGS_WINDOW_TITLE,
+        initial_title,
         options,
         Box::new(|cc| {
             configure_fonts(&cc.egui_ctx);

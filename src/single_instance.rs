@@ -1,5 +1,7 @@
 //! Win32 named-mutex single-instance guards for the tray app and settings window.
 
+use crate::config;
+use crate::i18n::{self, Lang};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0,
 };
@@ -15,7 +17,6 @@ const TRAY_MUTEX_NAME: &str = "Local\\OpenWisprSingleInstance";
 const SETTINGS_MUTEX_NAME: &str = "Local\\OpenWisprSettingsWindow";
 const SHOW_SETTINGS_EVENT_NAME: &str = "Local\\OpenWisprShowSettings";
 const MODEL_READY_EVENT_NAME: &str = "Local\\OpenWisprModelReady";
-pub const SETTINGS_WINDOW_TITLE: &str = "OpenWispr — настройки";
 
 pub struct InstanceGuard {
     handle: HANDLE,
@@ -92,12 +93,17 @@ pub fn signal_show_settings() {
 }
 
 pub fn focus_settings_window() {
-    let title = to_wide(SETTINGS_WINDOW_TITLE);
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if !hwnd.is_null() {
-            ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
+    let cfg = config::load();
+    let current_title = i18n::strings(Lang::resolve(&cfg.ui_language)).window_title;
+    for candidate in [current_title, "OpenWispr — настройки", "OpenWispr — Settings"] {
+        let title = to_wide(candidate);
+        unsafe {
+            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+            if !hwnd.is_null() {
+                ShowWindow(hwnd, SW_RESTORE);
+                SetForegroundWindow(hwnd);
+                return;
+            }
         }
     }
 }

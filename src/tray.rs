@@ -15,6 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::audio::Recorder;
 use crate::config::{self, Config};
+use crate::i18n::{self, Lang};
 use crate::single_instance;
 use crate::transcriber::WhisperEngine;
 use crate::win_input;
@@ -119,24 +120,26 @@ fn hotkey_label(cfg: &Config) -> String {
 }
 
 fn ready_title(cfg: &Config) -> String {
+    let s = i18n::strings(Lang::resolve(&cfg.ui_language));
     let verb = if cfg.push_to_talk {
-        "держите"
+        s.tray_ready_hold
     } else {
-        "нажмите"
+        s.tray_ready_tap
     };
-    format!("OpenWispr — готов ({verb} {})", hotkey_label(cfg))
+    format!("OpenWispr — {verb} {})", hotkey_label(cfg))
 }
 
 fn status_label(cfg: &Config, model_ready: bool) -> String {
+    let s = i18n::strings(Lang::resolve(&cfg.ui_language));
     if !model_ready {
-        return "Загрузка модели…".to_string();
+        return s.tray_loading.to_string();
     }
     let verb = if cfg.push_to_talk {
-        "держать"
+        s.tray_menu_hold
     } else {
-        "нажать"
+        s.tray_menu_tap
     };
-    format!("Готов — {verb} {}", hotkey_label(cfg))
+    format!("{verb} {}", hotkey_label(cfg))
 }
 
 pub fn signal_config_reload() {
@@ -182,10 +185,13 @@ pub fn run_tray_app() {
     let icon_rec = make_icon([231, 76, 60, 255]);
     let icon_busy = make_icon([52, 152, 219, 255]);
 
+    let initial_cfg = cfg.lock().unwrap().clone();
+    let initial_s = i18n::strings(Lang::resolve(&initial_cfg.ui_language));
+
     let menu = Menu::new();
-    let item_settings = MenuItem::new("Настройки…", true, None);
-    let item_status = MenuItem::new("Загрузка модели…", false, None);
-    let item_quit = MenuItem::new("Выход", true, None);
+    let item_settings = MenuItem::new(initial_s.tray_settings, true, None);
+    let item_status = MenuItem::new(initial_s.tray_loading, false, None);
+    let item_quit = MenuItem::new(initial_s.tray_quit, true, None);
     let _ = menu.append(&item_settings);
     let _ = menu.append(&item_status);
     let _ = menu.append(&PredefinedMenuItem::separator());
@@ -195,7 +201,7 @@ pub fn run_tray_app() {
         .with_guid(TRAY_GUID)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("OpenWispr — загрузка модели…")
+        .with_tooltip(initial_s.tray_loading)
         .with_icon(icon_loading.clone())
         .build()
         .expect("failed to build tray icon");
@@ -211,11 +217,12 @@ pub fn run_tray_app() {
             let model = Arc::clone(&model);
             let model_ready = Arc::clone(&model_ready);
             let ev_tx = ev_tx.clone();
+            let s = i18n::strings(Lang::resolve(&cfg_snap.ui_language));
             model_ready.store(false, Ordering::SeqCst);
             let _ = ev_tx.send(AppEvent::ModelReady(false));
             let _ = ev_tx.send(AppEvent::SetState(
                 IconState::Loading,
-                "OpenWispr — загрузка модели…".to_string(),
+                s.tray_loading.to_string(),
             ));
 
             std::thread::Builder::new()
@@ -234,9 +241,10 @@ pub fn run_tray_app() {
                         }
                         Err(e) => {
                             eprintln!("openwispr: failed to load model: {e}");
+                            let s = i18n::strings(Lang::resolve(&cfg_snap.ui_language));
                             let _ = ev_tx.send(AppEvent::SetState(
                                 IconState::Loading,
-                                "OpenWispr — ошибка загрузки модели".to_string(),
+                                s.tray_load_error.to_string(),
                             ));
                         }
                     }
@@ -403,6 +411,9 @@ pub fn run_tray_app() {
                 *guard = new_cfg.clone();
                 changed
             };
+            let s = i18n::strings(Lang::resolve(&new_cfg.ui_language));
+            item_settings.set_text(s.tray_settings);
+            item_quit.set_text(s.tray_quit);
             item_status.set_text(status_label(&new_cfg, model_ready.load(Ordering::SeqCst)));
             if model_ready.load(Ordering::SeqCst) && !recorder.is_recording() {
                 let _ = tray.set_tooltip(Some(ready_title(&new_cfg)));
@@ -441,9 +452,10 @@ pub fn run_tray_app() {
                         continue;
                     }
 
+                    let s = i18n::strings(Lang::resolve(&cfg_snap.ui_language));
                     let stop_and_send = || {
                         if let Some(audio) = recorder.stop() {
-                            apply_state(IconState::Busy, "OpenWispr — обработка…".to_string());
+                            apply_state(IconState::Busy, s.tray_processing.to_string());
                             let (lock, cvar) = &*work_queue;
                             lock.lock().unwrap().push_back(Some(audio));
                             cvar.notify_one();
@@ -455,7 +467,7 @@ pub fn run_tray_app() {
                     if cfg_snap.push_to_talk {
                         if active {
                             if recorder.start(&cfg_snap.input_device) {
-                                apply_state(IconState::Recording, "OpenWispr — запись".to_string());
+                                apply_state(IconState::Recording, s.tray_recording.to_string());
                             }
                         } else {
                             stop_and_send();
@@ -464,7 +476,7 @@ pub fn run_tray_app() {
                         if recorder.is_recording() {
                             stop_and_send();
                         } else if recorder.start(&cfg_snap.input_device) {
-                            apply_state(IconState::Recording, "OpenWispr — запись".to_string());
+                            apply_state(IconState::Recording, s.tray_recording.to_string());
                         }
                     }
                 }
