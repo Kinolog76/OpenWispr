@@ -1,7 +1,7 @@
 # Rust
 target/
 
-# PyInstaller / Inno Setup build artifacts
+# Build and release artifacts
 build/
 dist/
 Output/

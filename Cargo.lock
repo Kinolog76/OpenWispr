@@ -3043,6 +3043,7 @@ dependencies = [
  "serde",
  "serde_json",
  "silero-vad-crs",
+ "tempfile",
  "tray-icon",
  "ureq",
  "whisper-rs",

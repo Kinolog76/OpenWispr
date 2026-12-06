@@ -41,10 +41,12 @@ Wenn Ihnen OpenWispr hilft, freut sich das Projekt über einen ⭐ auf GitHub.
   </tr>
 </table>
 
+Die Screenshots zeigen eine frühere Einstellungsansicht mit der alten Präzisionsauswahl.
+
 **Erkennung & Modelle**
 - Whisper-GGML-Modelle von `tiny` und `small` bis `large-v3` und `large-v3-turbo`, direkt im Einstellungsfenster mit Fortschrittsanzeige herunterladbar.
 - Integriertes Silero VAD (`silero-vad-crs`) schneidet Pausen vor der Erkennung heraus und verhindert typische Halluzinationen in Stillephasen.
-- Einstellbare Beam-Größe (`1` schnellstes Greedy bis `5` präziseres Beam Search) sowie `int8`/`float16`-Profil.
+- Einstellbare Beam-Größe (`1` schnellstes Greedy bis `5` präziseres Beam Search).
 - CPU-Builds für AVX2 / OpenMP / Portable sowie optional GPU-Beschleunigung über `--features vulkan` oder `--features cuda`.
 
 **Sprache & Text**
@@ -73,6 +75,10 @@ Laden Sie die passende Datei von [Releases](https://github.com/Kinolog76/OpenWis
 
 Die Builds sind derzeit nicht digital signiert, daher kann Windows SmartScreen beim ersten Start nach einer Bestätigung fragen.
 
+Meldet Windows eine fehlende DLL, installieren Sie [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) für die Architektur Ihres Builds. Der OpenMP-Build verwendet zusätzlich `VCOMP140.dll` aus diesem Paket.
+
+Das Release enthält das Quellarchiv `OpenWispr-<version>-source.zip` und `SHA256SUMS.txt`. Vergleichen Sie vor dem Starten oder Entpacken die Ausgabe von `Get-FileHash -LiteralPath ".\Dateiname" -Algorithm SHA256` mit der passenden Zeile.
+
 <details>
 <summary><b>CLI-Parameter &amp; Tray-Steuerung</b></summary>
 
@@ -80,7 +86,7 @@ Die Builds sind derzeit nicht digital signiert, daher kann Windows SmartScreen b
 | --- | --- |
 | `OpenWispr.exe` | Start im Infobereich (Tray) und Warten auf den Hotkey |
 | `OpenWispr.exe --settings` | Einstellungsfenster direkt öffnen |
-| `OpenWispr.exe --selftest` | 5 Sekunden Mikrofonaufnahme testen und Ergebnis ausgeben |
+| `OpenWispr.exe --selftest` | Fünf Sekunden vom ausgewählten Mikrofon aufnehmen und den erkannten Text ausgeben |
 | Linksklick auf Tray-Symbol | Einstellungen öffnen |
 | Rechtsklick → Beenden | OpenWispr schließen |
 
@@ -101,7 +107,6 @@ Die Builds sind derzeit nicht digital signiert, daher kann Windows SmartScreen b
 | **Whisper-Modell** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
 | **Sprache** | Fester Code (`de`, `en`, `ru`, …) oder `auto` |
 | **Rechengerät** | `CPU` oder `GPU` (bei Build mit `vulkan` / `cuda`) |
-| **Genauigkeitsprofil** | `int8` (CPU) / `float16` (GPU) |
 | **Beam-Größe** | `1` (schnell) bis `5` (höhere Genauigkeit) |
 | **Stillefilter (VAD)** | Silero VAD kürzt Pausen und vermeidet Halluzinationen |
 | **Auto-Zeichensetzung** | Interpunktion und Großschreibung |
@@ -114,6 +119,8 @@ Die Builds sind derzeit nicht digital signiert, daher kann Windows SmartScreen b
 </details>
 
 ## FAQ
+
+Wählen Sie in den Einstellungen Modell und Sprache aus und speichern Sie die Änderungen. Der erste Modelldownload benötigt Internetzugang und freien Speicherplatz. Scheitert das Laden erneut, beenden Sie OpenWispr, löschen Sie die betreffende `ggml-*.bin` aus dem Cache und versuchen Sie es erneut.
 
 <details>
 <summary><b>Welche .exe brauche ich für Intel, AMD oder ARM64?</b></summary>
@@ -131,16 +138,19 @@ Keine Treiber, keine Dienste, keine Adminrechte. Einstellungen liegen in `%APPDA
 
 ## Aus dem Quellcode kompilieren
 
-Voraussetzungen unter Windows 10/11: [Rust](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) und LLVM (`winget install LLVM.LLVM`).
+Voraussetzungen unter Windows 10/11: [Rust 1.95+](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) und LLVM (`winget install LLVM.LLVM`).
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
 cd OpenWispr
-cargo test
-cargo build --release
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --locked
+cargo build --release --locked
 ```
 
-Optionale Builds: `cargo build --release --features vulkan`, `--features cuda`, `--features openmp`.
+Führen Sie die Befehle in Developer PowerShell mit CMake im PATH aus. Die ausführbare Datei liegt anschließend unter `target\release\OpenWispr.exe`.
+
+Optionale Builds: `cargo build --release --locked --features vulkan`, `--features cuda`, `--features openmp`.
 
 ## Danksagung, Datenschutz & Lizenz
 

@@ -2,11 +2,11 @@
 
 <h1 align="center">OpenWispr</h1>
 
-<p align="center"><b>Voice dictation for Windows that works everywhere, completely offline.</b><br>
-Local Whisper inference, written in Rust, one ~20 MB exe.</p>
+<p align="center"><b>Free offline voice dictation for Windows 10 and 11.</b><br>
+Use a global push-to-talk hotkey to turn speech into text with Whisper running on your PC. Built in Rust for x64 and ARM64.</p>
 
 <p align="center">
-  <a href="https://github.com/Kinolog76/OpenWispr/releases"><img src="https://img.shields.io/github/v/release/Kinolog76/OpenWispr?label=download" alt="Latest release"></a>
+  <a href="https://github.com/Kinolog76/OpenWispr/releases/latest"><img src="https://img.shields.io/github/v/release/Kinolog76/OpenWispr?label=download" alt="Download OpenWispr for Windows"></a>
   <a href="https://github.com/Kinolog76/OpenWispr/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Kinolog76/OpenWispr/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
@@ -41,11 +41,13 @@ If OpenWispr is useful to you, a ⭐ on GitHub helps other people find it.
   </tr>
 </table>
 
+The screenshots show an earlier Settings layout that included the legacy precision selector.
+
 **Recognition & Models**
 - Whisper GGML models from `tiny` and `small` up to `large-v3` and `large-v3-turbo`, downloadable directly inside Settings with progress reporting and cached size readout.
 - Embedded Silero VAD (`silero-vad-crs`) trims pauses before inference, cutting Whisper hallucinations on quiet clips and speeding up response time.
 - Hallucination & filler-phrase filtering cleans up typical silence artifacts before text hits your cursor.
-- Adjustable Beam size (`1` greedy fastest through `5` higher accuracy) and precision profile (`int8` / `float16`).
+- Adjustable Beam size (`1` greedy fastest through `5` higher accuracy).
 - CPU builds with AVX2 / OpenMP / Portable targets, plus optional GPU acceleration via `--features vulkan` or `--features cuda`.
 
 **Text & Languages**
@@ -58,17 +60,17 @@ If OpenWispr is useful to you, a ⭐ on GitHub helps other people find it.
 - Low-level global `WH_KEYBOARD_LL` keyboard hook supporting any combination of `Ctrl`, `Win`, `Alt`, and `Shift` (`Ctrl+Win` by default).
 - Switch between Push-to-Talk (hold while speaking) and Toggle mode (tap to start, tap to stop).
 - Clipboard paste (`VK_V`) with optional automatic clipboard restoration, or direct Unicode `SendInput` typing.
-- Subtle audio start/stop cues via WASAPI.
+- Audio cues when recording starts or stops.
 
 **Windows**
 - Single-instance protection via Win32 named mutexes for both the background tray worker and the Settings window — re-launching focuses Settings instead of spawning duplicates.
-- Color-coded tray status icon (grey while loading/downloading, green when ready, blue while recording/transcribing, amber on error).
+- Color-coded tray status icon (grey while loading or after a model load error, green when ready, red while recording, blue while transcribing).
 - Live microphone input selector and real-time level meter inside Settings › System.
 - Optional silent startup with Windows under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no admin rights required).
 
 ## Install
 
-Download from [Releases](https://github.com/Kinolog76/OpenWispr/releases). Every binary contains the complete application and stores settings in `%APPDATA%\OpenWispr`:
+Download from [Releases](https://github.com/Kinolog76/OpenWispr/releases). Each executable stores settings in `%APPDATA%\OpenWispr`:
 
 - **Modern 64-bit Intel & AMD (`avx2`)**, `OpenWispr-<version>-win-x64-cpu-avx2.exe`: recommended for Intel Haswell+ and AMD Ryzen+ PCs.
 - **Multi-threaded OpenMP (`openmp`)**, `OpenWispr-<version>-win-x64-cpu-openmp.exe`: AVX2 build with OpenMP threading (uses MSVC `vcomp140.dll`).
@@ -77,7 +79,11 @@ Download from [Releases](https://github.com/Kinolog76/OpenWispr/releases). Every
 
 Builds are not code-signed yet, so Windows SmartScreen may ask for confirmation on the first run.
 
-On first launch, OpenWispr downloads the selected GGML model (for example ~460 MB for `small`) into `%USERPROFILE%\.cache\openwispr\models\`. After that single download, everything works completely offline.
+Install the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) for your build architecture if it is missing. The OpenMP build also uses `VCOMP140.dll` from that package.
+
+The release also includes `OpenWispr-<version>-source.zip` and `SHA256SUMS.txt`. Compare the output of `Get-FileHash -LiteralPath ".\filename" -Algorithm SHA256` with the corresponding line before running or extracting the download.
+
+On first launch, OpenWispr downloads the selected GGML model (for example ~460 MB for `small`) into `%USERPROFILE%\.cache\openwispr\models\`. Speech recognition runs offline with a cached model.
 
 <details>
 <summary><b>CLI flags &amp; tray controls</b></summary>
@@ -86,7 +92,7 @@ On first launch, OpenWispr downloads the selected GGML model (for example ~460 M
 | --- | --- |
 | `OpenWispr.exe` | Start in the system tray and listen for your hotkey |
 | `OpenWispr.exe --settings` | Open the Settings window directly |
-| `OpenWispr.exe --selftest` | Record 5 seconds from the default mic and print recognized text |
+| `OpenWispr.exe --selftest` | Record 5 seconds from the configured microphone and print the recognized text |
 | Left-click tray icon | Open Settings |
 | Right-click tray icon → Exit | Quit OpenWispr |
 
@@ -107,7 +113,6 @@ On first launch, OpenWispr downloads the selected GGML model (for example ~460 M
 | **Whisper model** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
 | **Speech language** | Fixed language code (`en`, `de`, `fr`, `es`, `ru`, `uk`, …) or `auto` |
 | **Compute device** | `CPU` or `GPU` (when compiled with `vulkan` or `cuda` features) |
-| **Precision profile** | `int8` (CPU profile) / `float16` (GPU profile) |
 | **Beam size** | `1` (fastest greedy) to `5` (more accurate beam search) |
 | **Silence filter (VAD)** | Silero VAD trims pauses and cuts hallucinations |
 | **Auto punctuation** | Encourages punctuation and sentence capitalization |
@@ -121,6 +126,8 @@ On first launch, OpenWispr downloads the selected GGML model (for example ~460 M
 </details>
 
 ## FAQ
+
+In Settings, choose the model and speech language, then save. The first model download requires internet access and sufficient disk space. If loading fails repeatedly, close OpenWispr, remove the affected `ggml-*.bin` from the cache and retry.
 
 <details>
 <summary><b>Which .exe should I download for Intel, AMD, or ARM64?</b></summary>
@@ -147,21 +154,24 @@ Prebuilt CPU release binaries do not bundle Vulkan or CUDA runtimes. If you have
 
 ## Building from source
 
-Prerequisites on Windows 10 or 11: [Rust](https://rustup.rs/) (MSVC toolchain), Visual Studio 2022 Build Tools (MSVC + CMake), and LLVM (`winget install LLVM.LLVM`) for `whisper-rs-sys` bindings.
+Prerequisites on Windows 10 or 11: [Rust 1.95+](https://rustup.rs/) (MSVC toolchain), Visual Studio 2022 Build Tools (MSVC + CMake), and LLVM (`winget install LLVM.LLVM`) for `whisper-rs-sys` bindings.
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
 cd OpenWispr
-cargo test
-cargo build --release
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --locked
+cargo build --release --locked
 ```
+
+Run the commands in Developer PowerShell with CMake on PATH. The executable is built at `target\release\OpenWispr.exe`.
 
 Optional GPU or OpenMP builds (require Vulkan SDK or NVIDIA CUDA Toolkit for GPU):
 
 ```powershell
-cargo build --release --features vulkan
-cargo build --release --features cuda
-cargo build --release --features openmp
+cargo build --release --locked --features vulkan
+cargo build --release --locked --features cuda
+cargo build --release --locked --features openmp
 ```
 
 | Path | |

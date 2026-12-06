@@ -1,7 +1,7 @@
 //! Microphone enumeration, audio capture (`cpal`), and 16 kHz resampling.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{SampleFormat, StreamConfig};
+use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -124,17 +124,16 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn new() -> Self {
+    pub fn new() -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel::<Cmd>();
         let recording = Arc::new(AtomicBool::new(false));
         let rec_flag = Arc::clone(&recording);
 
         std::thread::Builder::new()
             .name("openwispr-audio".to_string())
-            .spawn(move || Self::worker_loop(rx, rec_flag))
-            .expect("spawn audio recorder thread");
+            .spawn(move || Self::worker_loop(rx, rec_flag))?;
 
-        Self { tx, recording }
+        Ok(Self { tx, recording })
     }
 
     pub fn is_recording(&self) -> bool {
@@ -200,7 +199,7 @@ impl Recorder {
                         continue;
                     };
                     drop(cap._stream);
-                    let raw = cap.samples.lock().map(|g| g.clone()).unwrap_or_default();
+                    let raw = cap.samples.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
                     if raw.is_empty() {
                         let _ = reply.send(None);
                         continue;
@@ -211,12 +210,6 @@ impl Recorder {
                 }
             }
         }
-    }
-}
-
-impl Default for Recorder {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -320,15 +313,13 @@ fn open_stream_with_sink(
         .unwrap_or_default();
 
     // Prefer 16 kHz mono if supported, else use the device's default config.
-    let (chosen_rate, chosen_channels, chosen_format) = if let Some(range) = supported_configs
-        .iter()
-        .find(|r| {
-            r.channels() >= 1
-                && r.min_sample_rate() <= SAMPLE_RATE
-                && r.max_sample_rate() >= SAMPLE_RATE
-                && r.sample_format() == SampleFormat::F32
-        }) {
-        (SAMPLE_RATE, 1_u16.max(range.channels().min(1)), SampleFormat::F32)
+    let (chosen_rate, chosen_channels, chosen_format) = if supported_configs.iter().any(|r| {
+        r.channels() == 1
+            && r.min_sample_rate() <= SAMPLE_RATE
+            && r.max_sample_rate() >= SAMPLE_RATE
+            && r.sample_format() == SampleFormat::F32
+    }) {
+        (SAMPLE_RATE, 1, SampleFormat::F32)
     } else {
         (
             default_cfg.sample_rate(),
@@ -343,42 +334,20 @@ fn open_stream_with_sink(
         buffer_size: cpal::BufferSize::Default,
     };
 
-    let err_fn = |err| {
-        eprintln!("openwispr: audio stream error: {err}");
-    };
-
-    let sink_f32 = Arc::clone(&on_samples);
-    let sink_i16 = Arc::clone(&on_samples);
-    let sink_u16 = on_samples;
-
     let stream = match chosen_format {
         SampleFormat::F32 => device.build_input_stream(
             config,
-            move |data: &[f32], _| sink_f32(data),
-            err_fn,
+            move |data: &[f32], _| on_samples(data),
+            |err| eprintln!("openwispr: audio stream error: {err}"),
             None,
         ),
-        SampleFormat::I16 => device.build_input_stream(
-            config,
-            move |data: &[i16], _| {
-                let f: Vec<f32> = data.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
-                sink_i16(&f);
-            },
-            err_fn,
-            None,
-        ),
-        SampleFormat::U16 => device.build_input_stream(
-            config,
-            move |data: &[u16], _| {
-                let f: Vec<f32> = data
-                    .iter()
-                    .map(|&s| (s as f32 - 32768.0) / 32768.0)
-                    .collect();
-                sink_u16(&f);
-            },
-            err_fn,
-            None,
-        ),
+        SampleFormat::U8 => converted_input_stream::<u8>(&device, config, on_samples),
+        SampleFormat::I16 => converted_input_stream::<i16>(&device, config, on_samples),
+        SampleFormat::U16 => converted_input_stream::<u16>(&device, config, on_samples),
+        SampleFormat::I24 => converted_input_stream::<cpal::I24>(&device, config, on_samples),
+        SampleFormat::I32 => converted_input_stream::<i32>(&device, config, on_samples),
+        SampleFormat::I64 => converted_input_stream::<i64>(&device, config, on_samples),
+        SampleFormat::F64 => converted_input_stream::<f64>(&device, config, on_samples),
         other => {
             return Err(format!("unsupported sample format: {other:?}"));
         }
@@ -390,6 +359,25 @@ fn open_stream_with_sink(
         .map_err(|e| format!("stream.play failed: {e}"))?;
 
     Ok((stream, chosen_rate, chosen_channels as usize))
+}
+
+fn converted_input_stream<T: SizedSample>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    on_samples: SampleSink,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    f32: FromSample<T>,
+{
+    device.build_input_stream(
+        config,
+        move |data: &[T], _| {
+            let samples: Vec<f32> = data.iter().copied().map(f32::from_sample_).collect();
+            on_samples(&samples);
+        },
+        |err| eprintln!("openwispr: audio stream error: {err}"),
+        None,
+    )
 }
 
 #[cfg(test)]

@@ -41,11 +41,13 @@
   </tr>
 </table>
 
+На снимках показан прежний вид настроек с устаревшим переключателем точности.
+
 **Распознавание и модели**
 - Модели Whisper GGML от `tiny` и `small` до `large-v3` и `large-v3-turbo` с загрузкой прямо из окна настроек (прогресс-бар и размер в кэше).
 - Встроенный фильтр тишины Silero VAD (`silero-vad-crs`) вырезает паузы до запуска модели — меньше галлюцинаций и быстрее отклик.
 - Очистка частых фраз-галлюцинаций и слов-паразитов перед вставкой текста.
-- Настройка ширины луча (Beam size `1..5`) и профиля точности (`int8` / `float16`).
+- Настройка ширины луча (Beam size `1..5`).
 - CPU-сборки AVX2 / OpenMP / Portable, а также опциональное ускорение на GPU (`--features vulkan` для AMD/NVIDIA/Intel и `--features cuda` для NVIDIA).
 
 **Текст и языки**
@@ -57,11 +59,11 @@
 **Хоткеи и вставка**
 - Системный низкоуровневый хук `WH_KEYBOARD_LL`: любая комбинация `Ctrl`, `Win`, `Alt`, `Shift` (по умолчанию `Ctrl+Win`).
 - Два режима работы: Push-to-Talk (удерживать) или Переключатель (нажать — старт, нажать — стоп).
-- Вставка через `VK_V` (с возвратом буфера) или прямой посимвольный ввод `SendInput` Unicode, плюс лёгкие звуковые сигналы старта/стопа через WASAPI.
+- Вставка через `VK_V` (с возвратом буфера) или прямой посимвольный ввод `SendInput` Unicode, плюс лёгкие звуковые сигналы начала и конца записи.
 
 **Windows**
 - Жёсткая защита от дублей через именованные Win32-мутексы (нельзя запустить больше одного экземпляра в трее и больше одного окна настроек — повторный запуск фокусирует Настройки).
-- Цветовой статус иконки в трее: серая (загрузка), зелёная (готов), синяя (запись/распознавание), жёлтая (ошибка).
+- Цветовой статус иконки в трее: серая при загрузке или ошибке модели, зелёная при готовности, красная во время записи, синяя при распознавании.
 - Живой индикатор уровня микрофона в разделе «Система» и тихий автозапуск без прав администратора.
 
 ## Установка
@@ -75,6 +77,10 @@
 
 Бинарники пока не подписаны цифровой подписью, поэтому при первом запуске Windows SmartScreen может запросить подтверждение.
 
+Если Windows сообщает об отсутствующей DLL, установите [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) для архитектуры вашей сборки. Вариант OpenMP также использует `VCOMP140.dll` из этого пакета.
+
+В релиз входят архив исходников `OpenWispr-<version>-source.zip` и файл `SHA256SUMS.txt`. Перед запуском или распаковкой сравните результат `Get-FileHash -LiteralPath ".\имя-файла" -Algorithm SHA256` с соответствующей строкой.
+
 При первом старте OpenWispr скачает выбранную GGML-модель (например, ~460 МБ для `small`) в `%USERPROFILE%\.cache\openwispr\models\`. После этого всё работает полностью без интернета.
 
 <details>
@@ -84,7 +90,7 @@
 | --- | --- |
 | `OpenWispr.exe` | Запуск в системном трее (слушает глобальный хоткей) |
 | `OpenWispr.exe --settings` | Открыть сразу окно настроек |
-| `OpenWispr.exe --selftest` | Записать 5 секунд с микрофона по умолчанию и вывести текст в консоль |
+| `OpenWispr.exe --selftest` | Записать 5 секунд с выбранного микрофона и вывести распознанный текст |
 | Левый клик по иконке | Открыть настройки |
 | Правый клик → Выход | Завершить программу |
 
@@ -104,7 +110,6 @@
 | **Модель Whisper** | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` |
 | **Язык речи** | Фиксированный код (`ru`, `uk`, `en`, `de`, …) или `auto` |
 | **Устройство** | `CPU` или `GPU` (при сборке с `vulkan` / `cuda`) |
-| **Профиль точности** | `int8` (для CPU) / `float16` (для GPU) |
 | **Ширина луча (Beam)** | `1` — быстрее (Greedy), `5` — точнее (Beam Search) |
 | **Фильтр тишины (VAD)** | Silero VAD вырезает паузы и снижает количество галлюцинаций |
 | **Автопунктуация** | Помогает модели расставлять знаки препинания и заглавные буквы |
@@ -118,6 +123,8 @@
 </details>
 
 ## Частые вопросы (FAQ)
+
+Выберите модель и язык речи в настройках и сохраните изменения. Для первой загрузки модели нужны интернет и свободное место. Если модель повторно не загружается, закройте OpenWispr, удалите соответствующий `ggml-*.bin` из кэша и попробуйте снова.
 
 <details>
 <summary><b>Какой .exe качать для Intel, AMD или ARM64?</b></summary>
@@ -142,21 +149,24 @@ OpenWispr не устанавливает драйверы и службы и н
 
 ## Сборка из исходников
 
-Требования на Windows 10 или 11: [Rust](https://rustup.rs/) (тулчейн MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) и LLVM (`winget install LLVM.LLVM`) для генерации биндингов `whisper-rs-sys`.
+Требования на Windows 10 или 11: [Rust 1.95+](https://rustup.rs/) (тулчейн MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) и LLVM (`winget install LLVM.LLVM`) для генерации биндингов `whisper-rs-sys`.
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
 cd OpenWispr
-cargo test
-cargo build --release
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --locked
+cargo build --release --locked
 ```
+
+Выполняйте команды в Developer PowerShell, где CMake доступен через PATH. Готовый файл появится в `target\release\OpenWispr.exe`.
 
 Опциональные сборки с GPU или OpenMP:
 
 ```powershell
-cargo build --release --features vulkan
-cargo build --release --features cuda
-cargo build --release --features openmp
+cargo build --release --locked --features vulkan
+cargo build --release --locked --features cuda
+cargo build --release --locked --features openmp
 ```
 
 | Путь | Назначение |

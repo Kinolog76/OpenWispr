@@ -24,7 +24,6 @@ const MODELS: &[&str] = &[
     "large-v3-turbo",
 ];
 
-const COMPUTES: &[&str] = &["int8", "float16", "int8_float16"];
 const SPEECH_LANGS: &[(&str, &str)] = &[
     ("auto", "auto"),
     ("ru", "ru · Русский"),
@@ -111,6 +110,7 @@ struct SettingsApp {
     autostart: bool,
     saved_autostart: bool,
     saved_until: Option<Instant>,
+    save_error: Option<String>,
     model_ready: bool,
     last_status_poll: Instant,
     last_window_lang: Option<Lang>,
@@ -145,6 +145,7 @@ impl SettingsApp {
             autostart,
             saved_autostart: autostart,
             saved_until: None,
+            save_error: None,
             model_ready: single_instance::is_model_ready_flag(),
             last_status_poll: Instant::now(),
             last_window_lang: None,
@@ -185,7 +186,12 @@ impl SettingsApp {
 
     fn save(&mut self) {
         self.sync_derived_fields();
-        let _ = config::save(&self.cfg);
+        if let Err(e) = config::save(&self.cfg) {
+            self.saved_until = None;
+            self.save_error = Some(format!("{}: {e}", config::config_path().display()));
+            return;
+        }
+        self.save_error = None;
         config::set_autostart(self.autostart);
         self.saved_cfg = self.cfg.clone();
         self.saved_autostart = self.autostart;
@@ -194,6 +200,7 @@ impl SettingsApp {
     }
 
     fn reset_unsaved(&mut self) {
+        self.save_error = None;
         self.cfg = self.saved_cfg.clone();
         self.autostart = self.saved_autostart;
         self.lang_choice = if self.cfg.language.is_empty() {
@@ -225,7 +232,7 @@ impl SettingsApp {
         }
 
         let dl = Arc::clone(&self.download);
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("openwispr-ui-dl".to_string())
             .spawn(move || {
                 let res = transcriber::ensure_model_downloaded_with_progress(&model, |done, total| {
@@ -241,7 +248,11 @@ impl SettingsApp {
                     }
                 }
             })
-            .ok();
+        {
+            let mut st = self.download.lock().unwrap();
+            st.active = false;
+            st.error = Some(e.to_string());
+        }
     }
 }
 
@@ -460,7 +471,10 @@ impl eframe::App for SettingsApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if let Some(until) = self.saved_until {
+                    if let Some(error) = &self.save_error {
+                        ui.add(Label::new(RichText::new(error).color(p.danger)).truncate())
+                            .on_hover_text(error);
+                    } else if let Some(until) = self.saved_until {
                         if Instant::now() < until {
                             ui::pill(ui, s.status_saved, p.success, p.success_soft);
                             ui.ctx().request_repaint_after(Duration::from_millis(200));
@@ -762,27 +776,6 @@ impl SettingsApp {
                         ui::segmented(ui, p, &mut self.cfg.device, &items, 66.0);
                     });
 
-                    ui::divider(ui, p);
-
-                    ui::section_row(
-                        ui,
-                        p,
-                        s.lbl_compute,
-                        s.hint_compute,
-                        ui::SELECT_WIDTH,
-                        |ui| {
-                            let sel = self.cfg.compute_type.clone();
-                            ui::select(
-                                ui,
-                                p,
-                                "compute",
-                                ui::SELECT_WIDTH,
-                                &mut self.cfg.compute_type,
-                                &sel,
-                                COMPUTES.iter().map(|&c| (c.to_string(), c.to_string())),
-                            );
-                        },
-                    );
                 });
 
                 ui::card(ui, p, |ui| {

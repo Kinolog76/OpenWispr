@@ -104,10 +104,9 @@ fn main() {
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         let out_dir = Path::new(&std::env::var_os("OUT_DIR").unwrap()).to_path_buf();
         let ico_path = out_dir.join("app.ico");
-        if generate_app_ico(&ico_path).is_ok() {
-            let mut res = winres::WindowsResource::new();
-            res.set_icon(&ico_path.to_string_lossy());
-            let _ = res.compile();
-        }
+        generate_app_ico(&ico_path).expect("generate Windows application icon");
+        let mut res = winres::WindowsResource::new();
+        res.set_icon(&ico_path.to_string_lossy());
+        res.compile().expect("compile Windows application resources");
     }
 }

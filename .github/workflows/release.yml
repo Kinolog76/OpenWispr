@@ -18,19 +18,24 @@ jobs:
           - name: win-x64-cpu-avx2
             rustflags: '-C target-feature=+avx2'
             features: ''
-            ggml_native: 'OFF'
-            ggml_avx2: 'ON'
+            simd: 'ON'
           - name: win-x64-cpu-openmp
             rustflags: '-C target-feature=+avx2'
             features: '--features openmp'
-            ggml_native: 'OFF'
-            ggml_avx2: 'ON'
+            simd: 'ON'
           - name: win-x64-cpu-portable
             rustflags: ''
             features: ''
-            ggml_native: 'OFF'
-            ggml_avx2: 'OFF'
+            simd: 'OFF'
     runs-on: windows-latest
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      GGML_NATIVE: 'OFF'
+      GGML_AVX: ${{ matrix.simd }}
+      GGML_AVX2: ${{ matrix.simd }}
+      GGML_SSE42: ${{ matrix.simd }}
+      GGML_BMI2: ${{ matrix.simd }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,23 +49,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.name }}
-
-      - name: Configure environment
-        shell: pwsh
-        run: |
-          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
-          echo "GGML_NATIVE=${{ matrix.ggml_native }}" | Out-File -FilePath $env:GITHUB_ENV -Append
-          echo "GGML_AVX2=${{ matrix.ggml_avx2 }}" | Out-File -FilePath $env:GITHUB_ENV -Append
-          if ("${{ matrix.rustflags }}" -ne "") {
-            echo "RUSTFLAGS=${{ matrix.rustflags }}" | Out-File -FilePath $env:GITHUB_ENV -Append
-          }
+          key: ${{ matrix.name }}-simd-v2
 
       - name: Build release
         shell: pwsh
         run: |
           cargo build --release --locked --target x86_64-pc-windows-msvc ${{ matrix.features }}
-          $ver = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)" }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ver = "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "target\x86_64-pc-windows-msvc\release\OpenWispr.exe" "dist\OpenWispr-$ver-${{ matrix.name }}.exe"
 
@@ -68,6 +64,7 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: dist/*.exe
+          if-no-files-found: error
 
   build-arm64:
     runs-on: windows-latest
@@ -89,6 +86,8 @@ jobs:
       - name: Configure Clang + NMake toolchain for ARM64
         shell: pwsh
         run: |
+          Get-Command nmake.exe -ErrorAction Stop
+          if (!(Test-Path 'C:\Program Files\LLVM\bin\clang-cl.exe')) { throw 'clang-cl.exe is required' }
           $toolchain = "$env:RUNNER_TEMP\arm64-clang.cmake" -replace '\\', '/'
           @"
           set(CMAKE_SYSTEM_NAME Windows)
@@ -108,7 +107,8 @@ jobs:
         shell: pwsh
         run: |
           cargo build --release --locked --target aarch64-pc-windows-msvc
-          $ver = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)" }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ver = "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "target\aarch64-pc-windows-msvc\release\OpenWispr.exe" "dist\OpenWispr-$ver-win-arm64-cpu.exe"
 
@@ -116,26 +116,59 @@ jobs:
         with:
           name: win-arm64-cpu
           path: dist/*.exe
+          if-no-files-found: error
 
   publish:
     needs: [build-x64, build-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
+      - name: Package sources and generate SHA256SUMS.txt
         shell: pwsh
         run: |
-          Get-ChildItem artifacts/*.exe | ForEach-Object {
+          $ver = "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
+          if ($env:GITHUB_REF_NAME -cne $ver) {
+            throw "Release tag $env:GITHUB_REF_NAME does not match Cargo.toml ($ver)"
+          }
+          $binaries = @('win-x64-cpu-avx2', 'win-x64-cpu-openmp', 'win-x64-cpu-portable', 'win-arm64-cpu')
+          foreach ($variant in $binaries) {
+            if (!(Test-Path "artifacts/OpenWispr-$ver-$variant.exe" -PathType Leaf)) {
+              throw "Missing release executable for $variant"
+            }
+          }
+          git archive --format=zip --prefix="OpenWispr-$ver/" --output="artifacts/OpenWispr-$ver-source.zip" HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem artifacts -File | Where-Object Extension -in '.exe', '.zip' | Sort-Object Name | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
           } | Set-Content -Encoding ascii artifacts/SHA256SUMS.txt
 
+      - name: Check for an existing release
+        id: existing-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/$([uri]::EscapeDataString($env:GITHUB_REF_NAME))"
+          $result = Invoke-WebRequest -Uri $uri -Headers @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+          } -SkipHttpErrorCheck
+          switch ([int]$result.StatusCode) {
+            200 { "exists=true" >> $env:GITHUB_OUTPUT }
+            404 { "exists=false" >> $env:GITHUB_OUTPUT }
+            default { throw "Release lookup returned HTTP $($result.StatusCode)" }
+          }
+
       - uses: softprops/action-gh-release@v2
+        if: steps.existing-release.outputs.exists == 'false'
         with:
           files: artifacts/*
           generate_release_notes: true

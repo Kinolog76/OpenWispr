@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{
@@ -87,7 +88,11 @@ pub fn save(cfg: &Config) -> std::io::Result<()> {
     let path = config_path();
     let json = serde_json::to_string_pretty(cfg)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    fs::write(path, json)
+    let mut pending = tempfile::NamedTempFile::new_in(config_dir())?;
+    pending.write_all(json.as_bytes())?;
+    pending.as_file().sync_all()?;
+    pending.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 fn to_wide(s: &str) -> Vec<u16> {

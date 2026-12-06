@@ -41,10 +41,12 @@
   </tr>
 </table>
 
+На знімках показано попередній вигляд налаштувань із застарілим перемикачем точності.
+
 **Розпізнавання та моделі**
 - Моделі Whisper GGML від `tiny` і `small` до `large-v3` та `large-v3-turbo` із завантаженням прямо з вікна налаштувань.
 - Вбудований Silero VAD (`silero-vad-crs`) обрізає паузи до запуску моделі, зменшуючи галюцинації та пришвидшуючи відповідь.
-- Ширина променя (`Beam size 1..5`), профіль `int8`/`float16`, CPU-збірки AVX2 / OpenMP / Portable і опційне GPU-прискорення (`--features vulkan` / `--features cuda`).
+- Ширина променя (`Beam size 1..5`), CPU-збірки AVX2 / OpenMP / Portable і опційне GPU-прискорення (`--features vulkan` / `--features cuda`).
 
 **Текст і мови**
 - Розпізнає ~90 мов автоматично або за фіксованим кодом (`uk`, `ru`, `en`, `de`, …).
@@ -66,6 +68,10 @@
 
 Бінарники наразі не підписані цифровим підписом, тому під час першого запуску SmartScreen може попросити підтвердження.
 
+Якщо Windows повідомляє про відсутню DLL, установіть [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) для архітектури вашої збірки. Збірка OpenMP також використовує `VCOMP140.dll` із цього пакета.
+
+Реліз містить архів вихідного коду `OpenWispr-<version>-source.zip` і файл `SHA256SUMS.txt`. Перед запуском або розпакуванням порівняйте результат `Get-FileHash -LiteralPath ".\ім’я-файлу" -Algorithm SHA256` з відповідним рядком.
+
 <details>
 <summary><b>Прапорці CLI та керування з трею</b></summary>
 
@@ -73,7 +79,7 @@
 | --- | --- |
 | `OpenWispr.exe` | Запуск у системному треї |
 | `OpenWispr.exe --settings` | Відкрити одразу вікно налаштувань |
-| `OpenWispr.exe --selftest` | Записати 5 с з мікрофона та вивести результат у консоль |
+| `OpenWispr.exe --selftest` | Записати 5 секунд із вибраного мікрофона й вивести розпізнаний текст |
 | Лівий клік / Правий клік → Вихід | Відкрити налаштування / Закрити програму |
 
 </details>
@@ -101,6 +107,8 @@
 
 ## Часті питання (FAQ)
 
+Виберіть модель і мову мовлення в налаштуваннях та збережіть зміни. Для першого завантаження моделі потрібні інтернет і вільне місце. Якщо модель знову не завантажується, закрийте OpenWispr, видаліть відповідний `ggml-*.bin` із кешу й повторіть спробу.
+
 <details>
 <summary><b>Який .exe завантажити для Intel, AMD чи ARM64?</b></summary>
 
@@ -117,14 +125,17 @@
 
 ## Збірка з вихідного коду
 
-Вимоги на Windows 10/11: [Rust](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) і LLVM (`winget install LLVM.LLVM`).
+Вимоги на Windows 10/11: [Rust 1.95+](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) і LLVM (`winget install LLVM.LLVM`).
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
 cd OpenWispr
-cargo test
-cargo build --release
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --locked
+cargo build --release --locked
 ```
+
+Виконуйте команди в Developer PowerShell із CMake у PATH. Готовий файл з’явиться в `target\release\OpenWispr.exe`.
 
 Опціонально: `--features vulkan`, `--features cuda`, `--features openmp`.
 

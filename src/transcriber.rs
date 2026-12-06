@@ -1,8 +1,9 @@
 //! Whisper model download/cache and transcription via `whisper-rs` (`whisper.cpp`).
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::io::{Read, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 use crate::config::Config;
@@ -34,11 +35,19 @@ pub fn models_dir() -> PathBuf {
 
 pub fn model_cache_status(model_size: &str) -> (PathBuf, Option<u64>) {
     let path = models_dir().join(model_filename(model_size));
-    let size = fs::metadata(&path)
-        .ok()
-        .filter(|m| m.len() > 1_000_000)
-        .map(|m| m.len());
+    let size = cached_model_size(&path);
     (path, size)
+}
+
+fn cached_model_size(path: &Path) -> Option<u64> {
+    model_file_size(&mut File::open(path).ok()?)
+}
+
+fn model_file_size(file: &mut File) -> Option<u64> {
+    let size = file.metadata().ok()?.len();
+    let mut magic = [0; 4];
+    file.read_exact(&mut magic).ok()?;
+    (size > 1_000_000 && magic == *b"lmgg").then_some(size)
 }
 
 pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
@@ -50,24 +59,27 @@ pub fn ensure_model_downloaded_with_progress(
     mut on_progress: impl FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     let filename = model_filename(model_size);
-    let dest = models_dir().join(filename);
-    if dest.exists() && fs::metadata(&dest).is_ok_and(|m| m.len() > 1_000_000) {
+    let dir = models_dir();
+    let dest = dir.join(filename);
+    if cached_model_size(&dest).is_some() {
         return Ok(dest);
     }
 
     let url = format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{filename}");
-    let part = models_dir().join(format!("{filename}.part"));
 
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
         .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(tls)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_body(Some(Duration::from_secs(60 * 60)))
         .build()
         .into();
 
     let response = agent
         .get(&url)
+        .header("Accept-Encoding", "identity")
         .call()
         .map_err(|e| format!("failed to download model {filename}: {e}"))?;
 
@@ -78,8 +90,11 @@ pub fn ensure_model_downloaded_with_progress(
         .and_then(|s| s.parse::<u64>().ok());
 
     let mut reader = response.into_body().into_reader();
-    let mut out = File::create(&part)
-        .map_err(|e| format!("failed to create {}: {e}", part.display()))?;
+    let mut out = tempfile::Builder::new()
+        .prefix(filename)
+        .suffix(".part")
+        .tempfile_in(&dir)
+        .map_err(|e| format!("failed to create temporary model file in {}: {e}", dir.display()))?;
 
     let mut downloaded = 0_u64;
     let mut buf = vec![0_u8; 64 * 1024];
@@ -96,17 +111,33 @@ pub fn ensure_model_downloaded_with_progress(
         downloaded += n as u64;
         on_progress(downloaded, total_bytes);
     }
-    out.flush()
-        .map_err(|e| format!("flush failed: {e}"))?;
-    drop(out);
-
-    if dest.exists() {
-        let _ = fs::remove_file(&dest);
-    }
-    fs::rename(&part, &dest)
-        .map_err(|e| format!("failed to finalize {}: {e}", dest.display()))?;
-
+    finalize_download(out, &dest, downloaded, total_bytes)?;
     Ok(dest)
+}
+
+fn finalize_download(
+    mut out: tempfile::NamedTempFile,
+    dest: &Path,
+    downloaded: u64,
+    total_bytes: Option<u64>,
+) -> Result<(), String> {
+    let file = out.as_file_mut();
+    file.flush().map_err(|e| format!("flush failed: {e}"))?;
+    file.rewind().map_err(|e| format!("seek failed: {e}"))?;
+    if total_bytes.is_some_and(|expected| expected != downloaded)
+        || model_file_size(file).is_none()
+    {
+        return Err(format!("incomplete or invalid model download: {}", dest.display()));
+    }
+
+    if cached_model_size(dest).is_none()
+        && let Err(e) = out.persist(dest)
+        && cached_model_size(dest).is_none()
+    {
+        return Err(format!("failed to finalize {}: {}", dest.display(), e.error));
+    }
+
+    Ok(())
 }
 
 pub struct WhisperEngine {
@@ -177,17 +208,15 @@ impl WhisperEngine {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
 
-        let lang_opt = (!cfg.language.is_empty()).then_some(cfg.language.as_str());
-        if let Some(lang) = lang_opt {
-            params.set_language(Some(lang));
-        } else {
-            params.set_language(Some("auto"));
-            params.set_detect_language(true);
-        }
+        let lang = cfg.language.trim();
+        let lang_opt = (!lang.is_empty() && lang != "auto" && !lang.contains('\0'))
+            .then_some(lang);
+        // Whisper's detect_language flag returns before decoding any text.
+        params.set_language(lang_opt);
 
         let prompt_lang = if cfg.auto_punctuation { lang_opt } else { None };
         if let Some(prompt) = textproc::initial_prompt(prompt_lang, &cfg.custom_words) {
-            params.set_initial_prompt(&prompt);
+            params.set_initial_prompt(&prompt.replace('\0', ""));
         }
 
         let mut state = self
@@ -242,5 +271,28 @@ fn segment_avg_logprob(seg: &whisper_rs::WhisperSegment<'_>) -> f32 {
         0.0
     } else {
         sum / count as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_model_downloads_are_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("ggml-tiny.bin");
+        let size = 1_000_001;
+        for (magic, expected, valid) in [
+            (b"lmgg", size + 1, false),
+            (b"html", size, false),
+            (b"lmgg", size, true),
+        ] {
+            let mut partial = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            partial.write_all(magic).unwrap();
+            partial.as_file().set_len(size).unwrap();
+            assert_eq!(finalize_download(partial, &dest, size, Some(expected)).is_ok(), valid);
+            assert_eq!(cached_model_size(&dest), valid.then_some(size));
+        }
     }
 }

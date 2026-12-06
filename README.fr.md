@@ -41,10 +41,12 @@ Si OpenWispr vous est utile, une ⭐ sur GitHub aide d'autres personnes à le d�
   </tr>
 </table>
 
+Les captures montrent une ancienne présentation des paramètres avec le sélecteur de précision.
+
 **Reconnaissance & Modèles**
 - Modèles GGML Whisper de `tiny` et `small` à `large-v3` et `large-v3-turbo`, téléchargeables directement depuis les paramètres.
 - Silero VAD intégré (`silero-vad-crs`) coupe les silences avant l'inférence, limitant les hallucinations et réduisant la latence.
-- Beam Search réglable (`1` à `5`), profil `int8`/`float16`, builds CPU AVX2 / OpenMP / Portable et option GPU (`--features vulkan` ou `--features cuda`).
+- Beam Search réglable (`1` à `5`), builds CPU AVX2 / OpenMP / Portable et option GPU (`--features vulkan` ou `--features cuda`).
 
 **Texte & Langues**
 - ~90 langues reconnues (détection automatique ou code fixe `fr`, `en`, `de`, `es`, `ru`, `uk`…).
@@ -64,7 +66,11 @@ Téléchargez le binaire depuis [Releases](https://github.com/Kinolog76/OpenWisp
 - **Universel 64 bits (`portable`)**, `OpenWispr-<version>-win-x64-cpu-portable.exe` : compatible avec tout PC Windows x86_64.
 - **ARM64 (`arm64`)**, `OpenWispr-<version>-win-arm64-cpu.exe` : version native pour Windows sur ARM64.
 
-Les exécutables ne sont pas encore signés ; SmartScreen peut demander confirmation au premier lancement.
+Les exécutables ne sont pas encore signés. SmartScreen peut demander confirmation au premier lancement.
+
+Si Windows signale une DLL manquante, installez [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) pour l’architecture de votre exécutable. La version OpenMP utilise aussi `VCOMP140.dll` fourni par ce paquet.
+
+La version comprend l’archive du code source `OpenWispr-<version>-source.zip` et `SHA256SUMS.txt`. Avant d’exécuter ou d’extraire le téléchargement, comparez le résultat de `Get-FileHash -LiteralPath ".\fichier" -Algorithm SHA256` avec la ligne correspondante.
 
 <details>
 <summary><b>Options CLI &amp; barre système</b></summary>
@@ -73,7 +79,7 @@ Les exécutables ne sont pas encore signés ; SmartScreen peut demander confirma
 | --- | --- |
 | `OpenWispr.exe` | Lancer en arrière-plan dans la zone de notification |
 | `OpenWispr.exe --settings` | Ouvrir directement la fenêtre des paramètres |
-| `OpenWispr.exe --selftest` | Test micro de 5 secondes avec sortie console |
+| `OpenWispr.exe --selftest` | Enregistrer cinq secondes avec le micro sélectionné et afficher le texte reconnu |
 | Clic gauche / Clic droit → Quitter | Ouvrir les paramètres / Fermer l'application |
 
 </details>
@@ -117,14 +123,17 @@ Aucun pilote ni service administrateur. Tout réside dans `%APPDATA%\OpenWispr\c
 
 ## Compilation depuis les sources
 
-Prérequis sous Windows 10/11 : [Rust](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) et LLVM (`winget install LLVM.LLVM`).
+Prérequis sous Windows 10/11 : [Rust 1.95+](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) et LLVM (`winget install LLVM.LLVM`).
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
 cd OpenWispr
-cargo test
-cargo build --release
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --locked
+cargo build --release --locked
 ```
+
+Exécutez les commandes dans Developer PowerShell avec CMake dans PATH. L’exécutable sera créé dans `target\release\OpenWispr.exe`.
 
 Options : `--features vulkan`, `--features cuda`, `--features openmp`.
 

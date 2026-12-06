@@ -1,8 +1,6 @@
 //! System tray icon, context menu, and main application loop.
 
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
@@ -10,7 +8,7 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, OpenEventW, ResetEvent, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer, TranslateMessage,
+    DispatchMessageW, GetMessageW, KillTimer, MB_ICONERROR, MSG, MessageBoxW, PostQuitMessage, SetTimer, TranslateMessage,
 };
 
 use crate::audio::Recorder;
@@ -32,9 +30,8 @@ pub enum IconState {
 }
 
 enum AppEvent {
-    SetState(IconState, String),
-    ModelReady(bool),
-    RefreshMenu,
+    ModelLoaded(u64, Result<WhisperEngine, String>),
+    TranscriptionFinished,
     HotkeyMask(u8),
 }
 
@@ -170,23 +167,36 @@ fn open_settings_process() {
     }
 }
 
+fn report_startup_error(message: &str) {
+    let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
+    let title: Vec<u16> = "OpenWispr".encode_utf16().chain([0]).collect();
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), MB_ICONERROR);
+    }
+}
+
 pub fn run_tray_app() {
-    let cfg = Arc::new(Mutex::new(config::load()));
-    let model: Arc<Mutex<Option<WhisperEngine>>> = Arc::new(Mutex::new(None));
-    let model_ready = Arc::new(AtomicBool::new(false));
-    let recorder = Arc::new(Recorder::new());
+    let mut cfg = config::load();
+    let mut model = None;
+    let mut load_generation = 0;
+    let mut pending_transcriptions = 0;
+    let recorder = match Recorder::new() {
+        Ok(recorder) => recorder,
+        Err(e) => {
+            report_startup_error(&format!("Could not start audio recording: {e}"));
+            return;
+        }
+    };
 
     let (ev_tx, ev_rx) = mpsc::channel::<AppEvent>();
-    let work_queue: Arc<(Mutex<VecDeque<Option<Vec<f32>>>>, std::sync::Condvar)> =
-        Arc::new((Mutex::new(VecDeque::new()), std::sync::Condvar::new()));
+    let (work_tx, work_rx) = mpsc::sync_channel::<(Arc<WhisperEngine>, Config, Vec<f32>)>(1);
 
     let icon_loading = make_icon([149, 165, 166, 255]);
     let icon_idle = make_icon([46, 204, 113, 255]);
     let icon_rec = make_icon([231, 76, 60, 255]);
     let icon_busy = make_icon([52, 152, 219, 255]);
 
-    let initial_cfg = cfg.lock().unwrap().clone();
-    let initial_s = i18n::strings(Lang::resolve(&initial_cfg.ui_language));
+    let initial_s = i18n::strings(Lang::resolve(&cfg.ui_language));
 
     let menu = Menu::new();
     let item_settings = MenuItem::new(initial_s.tray_settings, true, None);
@@ -197,147 +207,84 @@ pub fn run_tray_app() {
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
 
-    let tray = TrayIconBuilder::new()
+    let tray = match TrayIconBuilder::new()
         .with_guid(TRAY_GUID)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .with_tooltip(initial_s.tray_loading)
         .with_icon(icon_loading.clone())
         .build()
-        .expect("failed to build tray icon");
-
-    // Spawn model loader helper
-    let spawn_model_loader = {
-        let cfg = Arc::clone(&cfg);
-        let model = Arc::clone(&model);
-        let model_ready = Arc::clone(&model_ready);
-        let ev_tx = ev_tx.clone();
-        move || {
-            let cfg_snap = cfg.lock().unwrap().clone();
-            let model = Arc::clone(&model);
-            let model_ready = Arc::clone(&model_ready);
-            let ev_tx = ev_tx.clone();
-            let s = i18n::strings(Lang::resolve(&cfg_snap.ui_language));
-            model_ready.store(false, Ordering::SeqCst);
-            let _ = ev_tx.send(AppEvent::ModelReady(false));
-            let _ = ev_tx.send(AppEvent::SetState(
-                IconState::Loading,
-                s.tray_loading.to_string(),
-            ));
-
-            std::thread::Builder::new()
-                .name("openwispr-loader".to_string())
-                .spawn(move || {
-                    match WhisperEngine::load(&cfg_snap.model_size, &cfg_snap.device) {
-                        Ok(engine) => {
-                            *model.lock().unwrap() = Some(engine);
-                            model_ready.store(true, Ordering::SeqCst);
-                            let _ = ev_tx.send(AppEvent::ModelReady(true));
-                            let _ = ev_tx.send(AppEvent::SetState(
-                                IconState::Idle,
-                                ready_title(&cfg_snap),
-                            ));
-                            let _ = ev_tx.send(AppEvent::RefreshMenu);
-                        }
-                        Err(e) => {
-                            eprintln!("openwispr: failed to load model: {e}");
-                            let s = i18n::strings(Lang::resolve(&cfg_snap.ui_language));
-                            let _ = ev_tx.send(AppEvent::SetState(
-                                IconState::Loading,
-                                s.tray_load_error.to_string(),
-                            ));
-                        }
-                    }
-                })
-                .ok();
+    {
+        Ok(tray) => tray,
+        Err(e) => {
+            report_startup_error(&format!("Could not create the tray icon: {e}"));
+            return;
         }
     };
 
-    // Initial model load
-    spawn_model_loader();
-
-    // Transcription worker thread
-    {
-        let cfg = Arc::clone(&cfg);
-        let model = Arc::clone(&model);
-        let recorder = Arc::clone(&recorder);
-        let ev_tx = ev_tx.clone();
-        let work_queue = Arc::clone(&work_queue);
-        std::thread::Builder::new()
-            .name("openwispr-worker".to_string())
+    let spawn_model_loader = |generation, cfg: &Config| {
+        let model_size = cfg.model_size.clone();
+        let device = cfg.device.clone();
+        let tx = ev_tx.clone();
+        if let Err(e) = std::thread::Builder::new()
+            .name("openwispr-loader".to_string())
             .spawn(move || {
-                loop {
-                    let item = {
-                        let (lock, cvar) = &*work_queue;
-                        let mut q = lock.lock().unwrap();
-                        while q.is_empty() {
-                            q = cvar.wait(q).unwrap();
-                        }
-                        q.pop_front().unwrap()
-                    };
-                    let Some(audio) = item else {
-                        break;
-                    };
+                let result = WhisperEngine::load(&model_size, &device);
+                let _ = tx.send(AppEvent::ModelLoaded(generation, result));
+            })
+        {
+            let _ = ev_tx.send(AppEvent::ModelLoaded(generation, Err(e.to_string())));
+        }
+    };
 
-                    if (audio.len() as f32 / crate::audio::SAMPLE_RATE as f32) >= 0.3 {
-                        let cfg_snap = cfg.lock().unwrap().clone();
-                        let res = {
-                            let guard = model.lock().unwrap();
-                            guard
-                                .as_ref()
-                                .map(|eng| eng.transcribe(&cfg_snap, &audio))
-                        };
-                        match res {
-                            Some(Ok(out)) if !out.text.is_empty() => {
-                                win_input::insert_text(
-                                    &out.text,
-                                    cfg_snap.paste_mode,
-                                    cfg_snap.restore_clipboard,
-                                );
-                            }
-                            Some(Err(e)) => {
-                                eprintln!("openwispr: transcription error: {e}");
-                            }
-                            _ => {}
-                        }
-                    }
-
-                    if !recorder.is_recording() {
-                        let cfg_snap = cfg.lock().unwrap().clone();
-                        let _ = ev_tx.send(AppEvent::SetState(
-                            IconState::Idle,
-                            ready_title(&cfg_snap),
-                        ));
+    let worker_tx = ev_tx.clone();
+    if let Err(e) = std::thread::Builder::new()
+        .name("openwispr-worker".to_string())
+        .spawn(move || {
+            while let Ok((engine, cfg, audio)) = work_rx.recv() {
+                if audio.len() >= crate::audio::SAMPLE_RATE as usize * 3 / 10 {
+                    match engine.transcribe(&cfg, &audio) {
+                        Ok(out) => win_input::insert_text(
+                            &out.text,
+                            cfg.paste_mode,
+                            cfg.restore_clipboard,
+                        ),
+                        Err(e) => eprintln!("openwispr: transcription error: {e}"),
                     }
                 }
-            })
-            .expect("spawn transcription worker");
+                if worker_tx.send(AppEvent::TranscriptionFinished).is_err() {
+                    break;
+                }
+            }
+        })
+    {
+        report_startup_error(&format!("Could not start the transcription worker: {e}"));
+        return;
     }
 
-    // Global hotkey thread -> forwards into ev_tx
-    {
-        let hk_rx = win_input::start_modifier_listener();
-        let ev_tx = ev_tx.clone();
-        std::thread::Builder::new()
-            .name("openwispr-hk-bridge".to_string())
-            .spawn(move || {
-                while let Ok(mask) = hk_rx.recv() {
-                    let _ = ev_tx.send(AppEvent::HotkeyMask(mask));
-                }
-            })
-            .expect("spawn hotkey bridge");
+    let hotkey_tx = ev_tx.clone();
+    if let Err(e) = win_input::start_modifier_listener(move |mask| {
+        let _ = hotkey_tx.send(AppEvent::HotkeyMask(mask));
+    }) {
+        report_startup_error(&format!("Could not register the keyboard hook: {e}"));
+        return;
     }
 
     let reload_event = create_reload_event();
     let show_settings_event = single_instance::create_show_settings_event();
     let model_ready_event = single_instance::create_model_ready_event();
     let mut combo_active = false;
-    let mut cur_ready = false;
 
     let tray_rx = TrayIconEvent::receiver();
     let menu_rx = MenuEvent::receiver();
 
     let timer_id = unsafe { SetTimer(std::ptr::null_mut(), 1, 50, None) };
+    if timer_id == 0 {
+        report_startup_error("Could not start the tray timer.");
+        return;
+    }
+    spawn_model_loader(load_generation, &cfg);
+    let mut loading = true;
     let mut msg: MSG = unsafe { std::mem::zeroed() };
 
     let apply_state = |state: IconState, title: String| {
@@ -376,11 +323,6 @@ pub fn run_tray_app() {
             if ev.id == item_settings.id() {
                 open_settings_process();
             } else if ev.id == item_quit.id() {
-                {
-                    let (lock, cvar) = &*work_queue;
-                    lock.lock().unwrap().push_back(None);
-                    cvar.notify_all();
-                }
                 let _ = tray.set_visible(false);
                 unsafe {
                     PostQuitMessage(0);
@@ -404,80 +346,113 @@ pub fn run_tray_app() {
                 ResetEvent(reload_event);
             }
             let new_cfg = config::load();
-            let model_changed = {
-                let mut guard = cfg.lock().unwrap();
-                let changed =
-                    guard.model_size != new_cfg.model_size || guard.device != new_cfg.device;
-                *guard = new_cfg.clone();
-                changed
-            };
-            let s = i18n::strings(Lang::resolve(&new_cfg.ui_language));
+            let model_changed = cfg.model_size != new_cfg.model_size || cfg.device != new_cfg.device;
+            if recorder.is_recording()
+                && (model_changed
+                    || cfg.push_to_talk != new_cfg.push_to_talk
+                    || cfg.hotkey_mods != new_cfg.hotkey_mods)
+            {
+                let _ = recorder.stop();
+            }
+            cfg = new_cfg;
+            let s = i18n::strings(Lang::resolve(&cfg.ui_language));
             item_settings.set_text(s.tray_settings);
             item_quit.set_text(s.tray_quit);
-            item_status.set_text(status_label(&new_cfg, model_ready.load(Ordering::SeqCst)));
-            if model_ready.load(Ordering::SeqCst) && !recorder.is_recording() {
-                let _ = tray.set_tooltip(Some(ready_title(&new_cfg)));
-            }
-            if model_changed {
-                spawn_model_loader();
+            if model_changed || (model.is_none() && !loading) {
+                model = None;
+                load_generation += 1;
+                single_instance::set_model_ready_flag(model_ready_event, false);
+                item_status.set_text(s.tray_loading);
+                apply_state(IconState::Loading, s.tray_loading.to_string());
+                if !loading {
+                    spawn_model_loader(load_generation, &cfg);
+                    loading = true;
+                }
+            } else if model.is_some() {
+                item_status.set_text(status_label(&cfg, true));
+                if !recorder.is_recording() && pending_transcriptions == 0 {
+                    apply_state(IconState::Idle, ready_title(&cfg));
+                }
             }
         }
 
         while let Ok(ev) = ev_rx.try_recv() {
             match ev {
-                AppEvent::SetState(state, title) => apply_state(state, title),
-                AppEvent::ModelReady(ready) => {
-                    cur_ready = ready;
-                    single_instance::set_model_ready_flag(model_ready_event, ready);
-                    let c = cfg.lock().unwrap().clone();
-                    item_status.set_text(status_label(&c, ready));
+                AppEvent::ModelLoaded(generation, result) => {
+                    if generation != load_generation {
+                        spawn_model_loader(load_generation, &cfg);
+                        continue;
+                    }
+                    loading = false;
+                    let s = i18n::strings(Lang::resolve(&cfg.ui_language));
+                    match result {
+                        Ok(engine) => {
+                            model = Some(Arc::new(engine));
+                            single_instance::set_model_ready_flag(model_ready_event, true);
+                            item_status.set_text(status_label(&cfg, true));
+                            if pending_transcriptions == 0 {
+                                apply_state(IconState::Idle, ready_title(&cfg));
+                            } else {
+                                apply_state(IconState::Busy, s.tray_processing.to_string());
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("openwispr: failed to load model: {e}");
+                            item_status.set_text(s.tray_load_error);
+                            apply_state(IconState::Loading, s.tray_load_error.to_string());
+                        }
+                    }
                 }
-                AppEvent::RefreshMenu => {
-                    let c = cfg.lock().unwrap().clone();
-                    item_status.set_text(status_label(&c, cur_ready));
+                AppEvent::TranscriptionFinished => {
+                    pending_transcriptions -= 1;
+                    if model.is_some() && pending_transcriptions == 0 && !recorder.is_recording() {
+                        apply_state(IconState::Idle, ready_title(&cfg));
+                    }
                 }
                 AppEvent::HotkeyMask(held_mask) => {
-                    let cfg_snap = cfg.lock().unwrap().clone();
-                    let req = win_input::mods_mask(&cfg_snap.hotkey_mods);
+                    let req = win_input::mods_mask(&cfg.hotkey_mods);
                     let active = (held_mask & req) == req;
                     if active == combo_active {
                         continue;
                     }
                     combo_active = active;
 
-                    if !model_ready.load(Ordering::SeqCst) {
+                    let Some(engine) = &model else {
                         if active {
                             win_input::beep(220, 120);
                         }
                         continue;
-                    }
-
-                    let s = i18n::strings(Lang::resolve(&cfg_snap.ui_language));
-                    let stop_and_send = || {
-                        if let Some(audio) = recorder.stop() {
-                            apply_state(IconState::Busy, s.tray_processing.to_string());
-                            let (lock, cvar) = &*work_queue;
-                            lock.lock().unwrap().push_back(Some(audio));
-                            cvar.notify_one();
-                        } else {
-                            apply_state(IconState::Idle, ready_title(&cfg_snap));
-                        }
                     };
 
-                    if cfg_snap.push_to_talk {
-                        if active {
-                            if recorder.start(&cfg_snap.input_device) {
-                                apply_state(IconState::Recording, s.tray_recording.to_string());
+                    let s = i18n::strings(Lang::resolve(&cfg.ui_language));
+                    let stop = if cfg.push_to_talk {
+                        !active && recorder.is_recording()
+                    } else {
+                        active && recorder.is_recording()
+                    };
+                    if stop {
+                        if let Some(audio) = recorder.stop() {
+                            match work_tx.try_send((Arc::clone(engine), cfg.clone(), audio)) {
+                                Ok(()) => pending_transcriptions += 1,
+                                Err(e) => {
+                                    eprintln!("openwispr: transcription queue unavailable: {e}");
+                                    win_input::beep(220, 120);
+                                }
                             }
+                        }
+                        if pending_transcriptions == 0 {
+                            apply_state(IconState::Idle, ready_title(&cfg));
                         } else {
-                            stop_and_send();
+                            apply_state(IconState::Busy, s.tray_processing.to_string());
+                        }
+                    } else if active && pending_transcriptions < 2 {
+                        if recorder.start(&cfg.input_device) {
+                            apply_state(IconState::Recording, s.tray_recording.to_string());
+                        } else {
+                            win_input::beep(220, 120);
                         }
                     } else if active {
-                        if recorder.is_recording() {
-                            stop_and_send();
-                        } else if recorder.start(&cfg_snap.input_device) {
-                            apply_state(IconState::Recording, s.tray_recording.to_string());
-                        }
+                        win_input::beep(220, 120);
                     }
                 }
             }

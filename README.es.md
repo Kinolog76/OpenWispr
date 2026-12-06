@@ -41,10 +41,12 @@ Si OpenWispr te resulta útil, una ⭐ en GitHub ayuda a que más personas lo de
   </tr>
 </table>
 
+Las capturas muestran un diseño anterior de Ajustes que incluía el selector de precisión.
+
 **Reconocimiento y Modelos**
 - Modelos Whisper GGML desde `tiny` y `small` hasta `large-v3` y `large-v3-turbo`, descargables desde Ajustes con barra de progreso.
 - Silero VAD integrado (`silero-vad-crs`) recorta silencios previos, reduce alucinaciones y acelera la respuesta.
-- Tamaño de haz (`Beam size 1..5`), perfiles `int8`/`float16`, compilaciones CPU AVX2 / OpenMP / Portable y opción GPU (`--features vulkan` o `--features cuda`).
+- Tamaño de haz (`Beam size 1..5`), compilaciones CPU AVX2 / OpenMP / Portable y opción GPU (`--features vulkan` o `--features cuda`).
 
 **Texto e Idiomas**
 - Reconoce ~90 idiomas (detección automática o código fijo `es`, `en`, `de`, `fr`, `ru`, `uk`…).
@@ -66,6 +68,10 @@ Descarga el binario desde [Releases](https://github.com/Kinolog76/OpenWispr/rele
 
 Los binarios aún no llevan firma digital, por lo que Windows SmartScreen puede pedir confirmación la primera vez.
 
+Si Windows indica que falta una DLL, instala [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) para la arquitectura de tu compilación. La variante OpenMP también utiliza `VCOMP140.dll` de ese paquete.
+
+La versión incluye el archivo de código fuente `OpenWispr-<version>-source.zip` y `SHA256SUMS.txt`. Antes de ejecutar o extraer la descarga, compara el resultado de `Get-FileHash -LiteralPath ".\archivo" -Algorithm SHA256` con la línea correspondiente.
+
 <details>
 <summary><b>Opciones CLI y bandeja del sistema</b></summary>
 
@@ -73,7 +79,7 @@ Los binarios aún no llevan firma digital, por lo que Windows SmartScreen puede 
 | --- | --- |
 | `OpenWispr.exe` | Iniciar en la bandeja del sistema |
 | `OpenWispr.exe --settings` | Abrir directamente la ventana de Ajustes |
-| `OpenWispr.exe --selftest` | Probar micrófono y modelo durante 5 segundos |
+| `OpenWispr.exe --selftest` | Graba cinco segundos con el micrófono seleccionado e imprime el texto reconocido |
 | Clic izquierdo / Clic derecho → Salir | Abrir Ajustes / Cerrar la aplicación |
 
 </details>
@@ -117,14 +123,17 @@ No instala controladores ni servicios. Solo guarda `%APPDATA%\OpenWispr\config.j
 
 ## Compilar desde el código fuente
 
-Requisitos en Windows 10/11: [Rust](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) y LLVM (`winget install LLVM.LLVM`).
+Requisitos en Windows 10/11: [Rust 1.95+](https://rustup.rs/) (MSVC), Visual Studio 2022 Build Tools (MSVC + CMake) y LLVM (`winget install LLVM.LLVM`).
 
 ```powershell
 git clone https://github.com/Kinolog76/OpenWispr.git
 cd OpenWispr
-cargo test
-cargo build --release
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --locked
+cargo build --release --locked
 ```
+
+Ejecuta los comandos en Developer PowerShell con CMake en PATH. El ejecutable se genera en `target\release\OpenWispr.exe`.
 
 Opciones: `--features vulkan`, `--features cuda`, `--features openmp`.
 
