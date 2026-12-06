@@ -32,6 +32,15 @@ pub fn models_dir() -> PathBuf {
     dir
 }
 
+pub fn model_cache_status(model_size: &str) -> (PathBuf, Option<u64>) {
+    let path = models_dir().join(model_filename(model_size));
+    let size = fs::metadata(&path)
+        .ok()
+        .filter(|m| m.len() > 1_000_000)
+        .map(|m| m.len());
+    (path, size)
+}
+
 pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
     let filename = model_filename(model_size);
     let dest = models_dir().join(filename);

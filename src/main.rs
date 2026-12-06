@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod settings_ui;
+mod single_instance;
 mod textproc;
 mod transcriber;
 mod tray;
@@ -74,8 +75,10 @@ fn main() {
     if args.iter().any(|a| a == "--selftest") {
         selftest(5);
     } else if args.iter().any(|a| a == "--settings") {
-        settings_ui::run_settings_window();
-    } else {
+        if let Some(_guard) = single_instance::acquire_settings_instance() {
+            settings_ui::run_settings_window();
+        }
+    } else if let Some(_guard) = single_instance::acquire_tray_instance() {
         tray::run_tray_app();
     }
 }

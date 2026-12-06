@@ -29,6 +29,7 @@ pub struct Config {
     pub push_to_talk: bool,
     pub paste_mode: bool,
     pub restore_clipboard: bool,
+    pub theme: String,
 }
 
 impl Default for Config {
@@ -48,6 +49,7 @@ impl Default for Config {
             push_to_talk: true,
             paste_mode: true,
             restore_clipboard: true,
+            theme: "dark".to_string(),
         }
     }
 }

@@ -15,10 +15,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::audio::Recorder;
 use crate::config::{self, Config};
+use crate::single_instance;
 use crate::transcriber::WhisperEngine;
 use crate::win_input;
 
 const RELOAD_EVENT_NAME: &str = "Local\\OpenWisprConfigReload";
+const TRAY_GUID: u128 = 0x8F2A1C7E_4B3D_4E9A_9C21_1A2B3C4D5E6F;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconState {
@@ -190,6 +192,7 @@ pub fn run_tray_app() {
     let _ = menu.append(&item_quit);
 
     let tray = TrayIconBuilder::new()
+        .with_guid(TRAY_GUID)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .with_tooltip("OpenWispr — загрузка модели…")
@@ -318,6 +321,8 @@ pub fn run_tray_app() {
     }
 
     let reload_event = create_reload_event();
+    let show_settings_event = single_instance::create_show_settings_event();
+    let model_ready_event = single_instance::create_model_ready_event();
     let mut combo_active = false;
     let mut cur_ready = false;
 
@@ -375,6 +380,15 @@ pub fn run_tray_app() {
             }
         }
 
+        if !show_settings_event.is_null()
+            && unsafe { WaitForSingleObject(show_settings_event, 0) } == WAIT_OBJECT_0
+        {
+            unsafe {
+                ResetEvent(show_settings_event);
+            }
+            open_settings_process();
+        }
+
         if !reload_event.is_null()
             && unsafe { WaitForSingleObject(reload_event, 0) } == WAIT_OBJECT_0
         {
@@ -403,6 +417,7 @@ pub fn run_tray_app() {
                 AppEvent::SetState(state, title) => apply_state(state, title),
                 AppEvent::ModelReady(ready) => {
                     cur_ready = ready;
+                    single_instance::set_model_ready_flag(model_ready_event, ready);
                     let c = cfg.lock().unwrap().clone();
                     item_status.set_text(status_label(&c, ready));
                 }
@@ -462,9 +477,11 @@ pub fn run_tray_app() {
             KillTimer(std::ptr::null_mut(), timer_id);
         }
     }
-    if !reload_event.is_null() {
-        unsafe {
-            CloseHandle(reload_event);
+    for h in [reload_event, show_settings_event, model_ready_event] {
+        if !h.is_null() {
+            unsafe {
+                CloseHandle(h);
+            }
         }
     }
 }
