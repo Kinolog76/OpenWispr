@@ -643,21 +643,57 @@ fn setting_row(
     p: Palette,
     title: &str,
     hint: &str,
+    control_width: f32,
     add_control: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.horizontal(|ui| {
+    let total_w = ui.available_width();
+    let min_text_w = 200.0;
+    let gap = 16.0;
+
+    if total_w < control_width + min_text_w + gap {
+        // Narrow viewport fallback: stack vertically so text never clips or overlaps.
         ui.vertical(|ui| {
-            ui.set_max_width(310.0);
-            ui.label(RichText::new(title).strong().size(13.5).color(p.text));
+            ui.set_width(total_w);
+            ui.add(egui::Label::new(RichText::new(title).strong().size(13.5).color(p.text)).wrap());
             if !hint.is_empty() {
                 ui.add_space(2.0);
-                ui.label(RichText::new(hint).size(11.5).color(p.muted));
+                ui.add(egui::Label::new(RichText::new(hint).size(11.5).color(p.muted)).wrap());
             }
+            ui.add_space(8.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                add_control(ui);
+            });
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            add_control(ui);
+    } else {
+        let left_w = (total_w - control_width - gap).max(min_text_w);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(left_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(left_w);
+                    ui.add(
+                        egui::Label::new(RichText::new(title).strong().size(13.5).color(p.text))
+                            .wrap(),
+                    );
+                    if !hint.is_empty() {
+                        ui.add_space(2.0);
+                        ui.add(
+                            egui::Label::new(RichText::new(hint).size(11.5).color(p.muted)).wrap(),
+                        );
+                    }
+                },
+            );
+            ui.add_space(gap);
+            ui.allocate_ui_with_layout(
+                Vec2::new(control_width, 0.0),
+                Layout::top_down(Align::Max),
+                |ui| {
+                    add_control(ui);
+                },
+            );
         });
-    });
+    }
 }
 
 fn row_divider(ui: &mut egui::Ui, p: Palette) {
@@ -992,40 +1028,78 @@ impl eframe::App for SettingsApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg_app).inner_margin(egui::Margin::symmetric(26, 20)))
             .show(ui, |ui| {
-                // Header row: page title on left, live engine status pill on right
-                ui.horizontal(|ui| {
+                // Header row: page title on left, live engine status pill on right (wraps when narrow)
+                let avail_hdr = ui.available_width();
+                let (dot_col, bg_col, status_txt) = if self.model_ready {
+                    (p.success, p.success_soft, s.model_active)
+                } else {
+                    (p.warning, p.warning_soft, s.model_loading_short)
+                };
+                let hk = MOD_KEYS
+                    .iter()
+                    .filter(|(k, _)| self.cfg.hotkey_mods.iter().any(|m| m == k))
+                    .map(|(_, l)| *l)
+                    .collect::<Vec<_>>()
+                    .join("+");
+                let pill_text = format!("● {status_txt} · {hk}");
+
+                if avail_hdr < 470.0 {
                     ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(self.page.title(s))
-                                .strong()
-                                .size(22.0)
-                                .color(p.text),
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.page.title(s))
+                                    .strong()
+                                    .size(22.0)
+                                    .color(p.text),
+                            )
+                            .wrap(),
                         );
                         ui.add_space(2.0);
-                        ui.label(RichText::new(self.page.subtitle(s)).size(12.5).color(p.muted));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.page.subtitle(s)).size(12.5).color(p.muted),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(8.0);
+                        status_pill(ui, &pill_text, dot_col, bg_col)
+                            .on_hover_text(format!("{}: {hk}", s.hotkey_prefix));
                     });
-
-                    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                        let (dot_col, bg_col, status_txt) = if self.model_ready {
-                            (p.success, p.success_soft, s.model_active)
-                        } else {
-                            (p.warning, p.warning_soft, s.model_loading_short)
-                        };
-                        let hk = MOD_KEYS
-                            .iter()
-                            .filter(|(k, _)| self.cfg.hotkey_mods.iter().any(|m| m == k))
-                            .map(|(_, l)| *l)
-                            .collect::<Vec<_>>()
-                            .join("+");
-                        status_pill(
-                            ui,
-                            &format!("● {status_txt} · {hk}"),
-                            dot_col,
-                            bg_col,
-                        )
-                        .on_hover_text(format!("{}: {hk}", s.hotkey_prefix));
+                } else {
+                    let pill_reserve = 210.0;
+                    let title_w = (avail_hdr - pill_reserve).max(200.0);
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(title_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(title_w);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(self.page.title(s))
+                                            .strong()
+                                            .size(22.0)
+                                            .color(p.text),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(2.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(self.page.subtitle(s))
+                                            .size(12.5)
+                                            .color(p.muted),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+                            status_pill(ui, &pill_text, dot_col, bg_col)
+                                .on_hover_text(format!("{}: {hk}", s.hotkey_prefix));
+                        });
                     });
-                });
+                }
                 ui.add_space(16.0);
 
                 egui::ScrollArea::vertical().show(ui, |ui| match self.page {
@@ -1043,73 +1117,72 @@ impl eframe::App for SettingsApp {
                                 p,
                                 s.lbl_model,
                                 i18n::model_hint(s, &self.cfg.model_size),
+                                195.0,
                                 |ui| {
-                                    ui.vertical(|ui| {
-                                        let sel = self.cfg.model_size.clone();
-                                        custom_select(
+                                    let sel = self.cfg.model_size.clone();
+                                    custom_select(
+                                        ui,
+                                        p,
+                                        "model",
+                                        190.0,
+                                        &mut self.cfg.model_size,
+                                        &sel,
+                                        MODELS.iter().map(|&m| (m.to_string(), m.to_string())),
+                                    );
+                                    ui.add_space(6.0);
+                                    if let Some(sz) = cached_bytes {
+                                        status_pill(
                                             ui,
-                                            p,
-                                            "model",
-                                            190.0,
-                                            &mut self.cfg.model_size,
-                                            &sel,
-                                            MODELS.iter().map(|&m| (m.to_string(), m.to_string())),
+                                            &format!("{} ({})", s.badge_cached, format_bytes(sz)),
+                                            p.success,
+                                            p.success_soft,
                                         );
-                                        ui.add_space(6.0);
-                                        if let Some(sz) = cached_bytes {
+                                    } else if dl_state.active && dl_state.model == self.cfg.model_size {
+                                        let msg = match dl_state.total {
+                                            Some(tot) if tot > 0 => {
+                                                let pct = (dl_state.downloaded as f32 / tot as f32 * 100.0).min(100.0);
+                                                format!(
+                                                    "{}: {} / {} ({:.0}%)",
+                                                    s.downloading_short,
+                                                    format_bytes(dl_state.downloaded),
+                                                    format_bytes(tot),
+                                                    pct
+                                                )
+                                            }
+                                            _ => format!(
+                                                "{}: {}",
+                                                s.downloading_short,
+                                                format_bytes(dl_state.downloaded)
+                                            ),
+                                        };
+                                        ui.label(RichText::new(msg).size(11.5).color(p.accent));
+                                    } else {
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if !dl_state.active
+                                                && styled_button(
+                                                    ui,
+                                                    s.btn_download_model,
+                                                    Color32::WHITE,
+                                                    p.accent,
+                                                    Stroke::NONE,
+                                                    4,
+                                                    Vec2::new(96.0, 24.0),
+                                                    true,
+                                                )
+                                                .clicked()
+                                            {
+                                                self.start_model_download(
+                                                    self.cfg.model_size.clone(),
+                                                );
+                                            }
                                             status_pill(
                                                 ui,
-                                                &format!("{} ({})", s.badge_cached, format_bytes(sz)),
-                                                p.success,
-                                                p.success_soft,
+                                                s.badge_download,
+                                                p.warning,
+                                                p.warning_soft,
                                             );
-                                        } else if dl_state.active && dl_state.model == self.cfg.model_size {
-                                            let msg = match dl_state.total {
-                                                Some(tot) if tot > 0 => {
-                                                    let pct = (dl_state.downloaded as f32 / tot as f32 * 100.0).min(100.0);
-                                                    format!(
-                                                        "{}: {} / {} ({:.0}%)",
-                                                        s.downloading_short,
-                                                        format_bytes(dl_state.downloaded),
-                                                        format_bytes(tot),
-                                                        pct
-                                                    )
-                                                }
-                                                _ => format!(
-                                                    "{}: {}",
-                                                    s.downloading_short,
-                                                    format_bytes(dl_state.downloaded)
-                                                ),
-                                            };
-                                            ui.label(RichText::new(msg).size(11.5).color(p.accent));
-                                        } else {
-                                            ui.horizontal(|ui| {
-                                                status_pill(
-                                                    ui,
-                                                    s.badge_download,
-                                                    p.warning,
-                                                    p.warning_soft,
-                                                );
-                                                if !dl_state.active
-                                                    && styled_button(
-                                                        ui,
-                                                        s.btn_download_model,
-                                                        Color32::WHITE,
-                                                        p.accent,
-                                                        Stroke::NONE,
-                                                        4,
-                                                        Vec2::new(96.0, 24.0),
-                                                        true,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.start_model_download(
-                                                        self.cfg.model_size.clone(),
-                                                    );
-                                                }
-                                            });
-                                        }
-                                    });
+                                        });
+                                    }
                                 },
                             );
 
@@ -1140,7 +1213,7 @@ impl eframe::App for SettingsApp {
                                     .unwrap_or_else(|| self.lang_choice.clone())
                             };
 
-                            setting_row(ui, p, s.lbl_speech_lang, s.hint_speech_lang, |ui| {
+                            setting_row(ui, p, s.lbl_speech_lang, s.hint_speech_lang, 215.0, |ui| {
                                 custom_select(
                                     ui,
                                     p,
@@ -1161,8 +1234,8 @@ impl eframe::App for SettingsApp {
 
                             row_divider(ui, p);
 
-                            setting_row(ui, p, s.lbl_device, s.hint_device, |ui| {
-                                ui.horizontal(|ui| {
+                            setting_row(ui, p, s.lbl_device, s.hint_device, 140.0, |ui| {
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     for (val, label) in [("cpu", "CPU"), ("cuda", "GPU")] {
                                         let active = self.cfg.device == val;
                                         if styled_button(
@@ -1185,7 +1258,7 @@ impl eframe::App for SettingsApp {
 
                             row_divider(ui, p);
 
-                            setting_row(ui, p, s.lbl_compute, s.hint_compute, |ui| {
+                            setting_row(ui, p, s.lbl_compute, s.hint_compute, 165.0, |ui| {
                                 let sel = self.cfg.compute_type.clone();
                                 custom_select(
                                     ui,
@@ -1200,8 +1273,8 @@ impl eframe::App for SettingsApp {
                         });
 
                         card(ui, p, |ui| {
-                            setting_row(ui, p, s.lbl_beam, s.hint_beam, |ui| {
-                                ui.horizontal(|ui| {
+                            setting_row(ui, p, s.lbl_beam, s.hint_beam, 192.0, |ui| {
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     for b in 1..=5_u32 {
                                         let active = self.cfg.beam_size == b;
                                         if styled_button(
@@ -1224,20 +1297,20 @@ impl eframe::App for SettingsApp {
 
                             row_divider(ui, p);
 
-                            setting_row(ui, p, s.lbl_vad, s.hint_vad, |ui| {
+                            setting_row(ui, p, s.lbl_vad, s.hint_vad, 48.0, |ui| {
                                 toggle_switch(ui, p, &mut self.cfg.vad_filter);
                             });
                         });
                     }
                     Page::Text => {
                         card(ui, p, |ui| {
-                            setting_row(ui, p, s.lbl_auto_punct, s.hint_auto_punct, |ui| {
+                            setting_row(ui, p, s.lbl_auto_punct, s.hint_auto_punct, 48.0, |ui| {
                                 toggle_switch(ui, p, &mut self.cfg.auto_punctuation);
                             });
 
                             row_divider(ui, p);
 
-                            setting_row(ui, p, s.lbl_spoken_punct, s.hint_spoken_punct, |ui| {
+                            setting_row(ui, p, s.lbl_spoken_punct, s.hint_spoken_punct, 48.0, |ui| {
                                 toggle_switch(ui, p, &mut self.cfg.spoken_punctuation);
                             });
 
@@ -1313,7 +1386,7 @@ impl eframe::App for SettingsApp {
                             });
 
                             ui.add_space(12.0);
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 for &(key, label) in MOD_KEYS {
                                     let selected = self.cfg.hotkey_mods.iter().any(|m| m == key);
                                     if styled_button(
@@ -1403,7 +1476,7 @@ impl eframe::App for SettingsApp {
 
                             if self.cfg.paste_mode {
                                 row_divider(ui, p);
-                                setting_row(ui, p, s.lbl_restore_clip, s.hint_restore_clip, |ui| {
+                                setting_row(ui, p, s.lbl_restore_clip, s.hint_restore_clip, 48.0, |ui| {
                                     toggle_switch(ui, p, &mut self.cfg.restore_clipboard);
                                 });
                             }
@@ -1422,44 +1495,17 @@ impl eframe::App for SettingsApp {
                             };
                             let prev_mic = self.mic_choice.clone();
 
-                            setting_row(ui, p, s.lbl_mic, s.hint_mic, |ui| {
-                                ui.horizontal(|ui| {
-                                    let is_testing = self.mic_monitor.is_some();
-                                    if styled_button(
+                            setting_row(ui, p, s.lbl_mic, s.hint_mic, 252.0, |ui| {
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    custom_select(
                                         ui,
-                                        if is_testing {
-                                            s.btn_mic_stop
-                                        } else {
-                                            s.btn_mic_test
-                                        },
-                                        if is_testing { Color32::WHITE } else { p.text },
-                                        if is_testing { p.danger } else { p.bg_input },
-                                        Stroke::new(
-                                            1.0,
-                                            if is_testing { p.danger } else { p.border },
-                                        ),
-                                        4,
-                                        Vec2::new(88.0, 28.0),
-                                        is_testing,
-                                    )
-                                    .clicked()
-                                    {
-                                        if is_testing {
-                                            self.mic_monitor = None;
-                                            self.mic_error = None;
-                                        } else {
-                                            match MicMonitor::start(&self.mic_choice) {
-                                                Ok(mon) => {
-                                                    self.mic_monitor = Some(mon);
-                                                    self.mic_error = None;
-                                                }
-                                                Err(err) => {
-                                                    self.mic_error = Some(err);
-                                                }
-                                            }
-                                        }
-                                    }
-
+                                        p,
+                                        "mic",
+                                        214.0,
+                                        &mut self.mic_choice,
+                                        &mic_label,
+                                        mic_items,
+                                    );
                                     if styled_button(
                                         ui,
                                         "↻",
@@ -1475,17 +1521,73 @@ impl eframe::App for SettingsApp {
                                     {
                                         self.mics = audio::list_input_devices();
                                     }
-
-                                    custom_select(
-                                        ui,
-                                        p,
-                                        "mic",
-                                        210.0,
-                                        &mut self.mic_choice,
-                                        &mic_label,
-                                        mic_items,
-                                    );
                                 });
+                            });
+
+                            ui.add_space(8.0);
+                            let is_testing = self.mic_monitor.is_some();
+                            ui.horizontal(|ui| {
+                                if styled_button(
+                                    ui,
+                                    if is_testing {
+                                        s.btn_mic_stop
+                                    } else {
+                                        s.btn_mic_test
+                                    },
+                                    if is_testing { Color32::WHITE } else { p.text },
+                                    if is_testing { p.danger } else { p.bg_input },
+                                    Stroke::new(1.0, if is_testing { p.danger } else { p.border }),
+                                    4,
+                                    Vec2::new(96.0, 28.0),
+                                    is_testing,
+                                )
+                                .clicked()
+                                {
+                                    if is_testing {
+                                        self.mic_monitor = None;
+                                        self.mic_error = None;
+                                    } else {
+                                        match MicMonitor::start(&self.mic_choice) {
+                                            Ok(mon) => {
+                                                self.mic_monitor = Some(mon);
+                                                self.mic_error = None;
+                                            }
+                                            Err(err) => {
+                                                self.mic_error = Some(err);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if let Some(mon) = &self.mic_monitor {
+                                    ui.ctx().request_repaint_after(Duration::from_millis(40));
+                                    let lvl = (mon.level() * 3.5).clamp(0.0, 1.0);
+                                    let bar_col = if lvl > 0.85 {
+                                        p.warning
+                                    } else {
+                                        p.success
+                                    };
+                                    ui.add_space(8.0);
+                                    progress_bar(ui, p, lvl, bar_col);
+                                } else if let Some(err) = &self.mic_error {
+                                    ui.add_space(8.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(err).size(11.5).color(p.danger),
+                                        )
+                                        .wrap(),
+                                    );
+                                } else {
+                                    ui.add_space(8.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(s.mic_level_hint)
+                                                .size(11.5)
+                                                .color(p.muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
                             });
 
                             // Restart mic monitor seamlessly if user picked another microphone while testing.
@@ -1493,28 +1595,9 @@ impl eframe::App for SettingsApp {
                                 self.mic_monitor = MicMonitor::start(&self.mic_choice).ok();
                             }
 
-                            if let Some(mon) = &self.mic_monitor {
-                                ui.ctx().request_repaint_after(Duration::from_millis(40));
-                                let lvl = (mon.level() * 3.5).clamp(0.0, 1.0);
-                                let bar_col = if lvl > 0.85 {
-                                    p.warning
-                                } else {
-                                    p.success
-                                };
-                                ui.add_space(8.0);
-                                progress_bar(ui, p, lvl, bar_col);
-                                ui.add_space(4.0);
-                                ui.label(
-                                    RichText::new(s.mic_level_hint).size(11.0).color(p.muted),
-                                );
-                            } else if let Some(err) = &self.mic_error {
-                                ui.add_space(6.0);
-                                ui.label(RichText::new(err).size(11.5).color(p.danger));
-                            }
-
                             row_divider(ui, p);
 
-                            setting_row(ui, p, s.lbl_autostart, s.hint_autostart, |ui| {
+                            setting_row(ui, p, s.lbl_autostart, s.hint_autostart, 48.0, |ui| {
                                 toggle_switch(ui, p, &mut self.autostart);
                             });
                         });
@@ -1527,19 +1610,22 @@ impl eframe::App for SettingsApp {
                                     .color(p.text),
                             );
                             ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(format!(
-                                    "{}: {}\n{}: {}",
-                                    s.lbl_config_path,
-                                    config::config_path().display(),
-                                    s.lbl_models_path,
-                                    transcriber::models_dir().display()
-                                ))
-                                .size(11.5)
-                                .color(p.muted),
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "{}: {}\n{}: {}",
+                                        s.lbl_config_path,
+                                        config::config_path().display(),
+                                        s.lbl_models_path,
+                                        transcriber::models_dir().display()
+                                    ))
+                                    .size(11.5)
+                                    .color(p.muted),
+                                )
+                                .wrap(),
                             );
                             ui.add_space(10.0);
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 if styled_button(
                                     ui,
                                     s.btn_open_models,
@@ -1585,8 +1671,8 @@ pub fn run_settings_window() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(initial_title)
-            .with_inner_size([840.0, 660.0])
-            .with_min_inner_size([740.0, 560.0]),
+            .with_inner_size([860.0, 660.0])
+            .with_min_inner_size([780.0, 580.0]),
         ..Default::default()
     };
 
