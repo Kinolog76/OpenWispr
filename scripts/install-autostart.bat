@@ -1,9 +1,13 @@
 @echo off
-REM Add the source build of OpenWispr to Windows startup (per-user).
-REM Creates a Startup shortcut to packaging\OpenWispr.vbs (silent launcher).
+REM Add OpenWispr.exe to Windows startup (per-user Registry Run key).
 cd /d "%~dp0.."
-set "ROOT=%CD%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[Environment]::GetFolderPath('Startup'); $w=New-Object -ComObject WScript.Shell; $lnk=Join-Path $s 'OpenWispr.lnk'; $l=$w.CreateShortcut($lnk); $l.TargetPath='%ROOT%\packaging\OpenWispr.vbs'; $l.WorkingDirectory='%ROOT%'; $l.Save(); Write-Host ('Autostart installed: ' + $lnk)"
-echo.
-echo Done. OpenWispr will start with Windows.
+set "EXE=%CD%\target\release\OpenWispr.exe"
+if not exist "%EXE%" set "EXE=%CD%\dist\OpenWispr\OpenWispr.exe"
+if not exist "%EXE%" (
+    echo Build OpenWispr first with scripts\build.bat
+    pause
+    exit /b 1
+)
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "OpenWispr" /t REG_SZ /d "\"%EXE%\"" /f >nul
+echo Done. OpenWispr will start with Windows: %EXE%
 pause

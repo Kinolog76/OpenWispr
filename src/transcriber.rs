@@ -1,0 +1,211 @@
+//! Whisper model download/cache and transcription via `whisper-rs` (`whisper.cpp`).
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+
+use crate::config::Config;
+use crate::{textproc, vad};
+
+const NO_SPEECH_MAX: f32 = 0.6;
+const LOGPROB_MIN: f32 = -1.0;
+
+pub fn model_filename(model_size: &str) -> &'static str {
+    match model_size {
+        "tiny" => "ggml-tiny.bin",
+        "base" => "ggml-base.bin",
+        "small" => "ggml-small.bin",
+        "medium" => "ggml-medium.bin",
+        "large-v3" => "ggml-large-v3.bin",
+        "large-v3-turbo" => "ggml-large-v3-turbo.bin",
+        _ => "ggml-small.bin",
+    }
+}
+
+pub fn models_dir() -> PathBuf {
+    let base = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::config::config_dir);
+    let dir = base.join(".cache").join("openwispr").join("models");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn ensure_model_downloaded(model_size: &str) -> Result<PathBuf, String> {
+    let filename = model_filename(model_size);
+    let dest = models_dir().join(filename);
+    if dest.exists() && fs::metadata(&dest).is_ok_and(|m| m.len() > 1_000_000) {
+        return Ok(dest);
+    }
+
+    let url = format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{filename}");
+    let part = models_dir().join(format!("{filename}.part"));
+
+    let response = ureq::get(&url)
+        .call()
+        .map_err(|e| format!("failed to download model {filename}: {e}"))?;
+
+    let mut reader = response.into_body().into_reader();
+    let mut out = File::create(&part)
+        .map_err(|e| format!("failed to create {}: {e}", part.display()))?;
+
+    let mut buf = vec![0_u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("download read error: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n])
+            .map_err(|e| format!("download write error: {e}"))?;
+    }
+    out.flush()
+        .map_err(|e| format!("flush failed: {e}"))?;
+    drop(out);
+
+    if dest.exists() {
+        let _ = fs::remove_file(&dest);
+    }
+    fs::rename(&part, &dest)
+        .map_err(|e| format!("failed to finalize {}: {e}", dest.display()))?;
+
+    Ok(dest)
+}
+
+pub struct WhisperEngine {
+    ctx: WhisperContext,
+}
+
+pub struct TranscriptionResult {
+    pub text: String,
+    pub detected_language: String,
+}
+
+impl WhisperEngine {
+    pub fn load(model_size: &str, device: &str) -> Result<Self, String> {
+        let path = ensure_model_downloaded(model_size)?;
+        let use_gpu = device.eq_ignore_ascii_case("cuda") || device.eq_ignore_ascii_case("gpu");
+
+        let mut params = WhisperContextParameters::default();
+        params.use_gpu(use_gpu);
+
+        let ctx = match WhisperContext::new_with_params(&path, params) {
+            Ok(c) => c,
+            Err(_) if use_gpu => {
+                // Fall back cleanly to CPU if GPU initialization fails.
+                let mut cpu_params = WhisperContextParameters::default();
+                cpu_params.use_gpu(false);
+                WhisperContext::new_with_params(&path, cpu_params)
+                    .map_err(|e| format!("failed to load whisper model on CPU fallback: {e:?}"))?
+            }
+            Err(e) => return Err(format!("failed to load whisper model: {e:?}")),
+        };
+
+        Ok(Self { ctx })
+    }
+
+    pub fn transcribe(&self, cfg: &Config, audio: &[f32]) -> Result<TranscriptionResult, String> {
+        let processed = if cfg.vad_filter {
+            vad::filter_speech(audio)
+        } else {
+            audio.to_vec()
+        };
+
+        // whisper.cpp expects at least ~0.1s of audio (and non-empty buffer).
+        if processed.len() < 1600 {
+            return Ok(TranscriptionResult {
+                text: String::new(),
+                detected_language: cfg.language.clone(),
+            });
+        }
+
+        let strategy = if cfg.beam_size <= 1 {
+            SamplingStrategy::Greedy { best_of: 1 }
+        } else {
+            SamplingStrategy::BeamSearch {
+                beam_size: cfg.beam_size as i32,
+                patience: -1.0,
+            }
+        };
+
+        let mut params = FullParams::new(strategy);
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 8) as i32)
+            .unwrap_or(4);
+        params.set_n_threads(threads);
+        params.set_no_context(true);
+        params.set_temperature(0.0);
+        params.set_print_special(false);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_timestamps(false);
+
+        let lang_opt = (!cfg.language.is_empty()).then_some(cfg.language.as_str());
+        if let Some(lang) = lang_opt {
+            params.set_language(Some(lang));
+        } else {
+            params.set_language(Some("auto"));
+            params.set_detect_language(true);
+        }
+
+        let prompt_lang = if cfg.auto_punctuation { lang_opt } else { None };
+        if let Some(prompt) = textproc::initial_prompt(prompt_lang, &cfg.custom_words) {
+            params.set_initial_prompt(&prompt);
+        }
+
+        let mut state = self
+            .ctx
+            .create_state()
+            .map_err(|e| format!("create_state failed: {e:?}"))?;
+        state
+            .full(params, &processed)
+            .map_err(|e| format!("whisper full() failed: {e:?}"))?;
+
+        let mut parts = Vec::new();
+        for seg in state.as_iter() {
+            let no_speech = seg.no_speech_probability();
+            let avg_logprob = segment_avg_logprob(&seg);
+            if no_speech > NO_SPEECH_MAX && avg_logprob < LOGPROB_MIN {
+                continue;
+            }
+            if let Ok(s) = seg.to_str_lossy() {
+                parts.push(s.into_owned());
+            }
+        }
+
+        let joined = parts.join(" ");
+        let cleaned = textproc::clean(&joined, cfg.spoken_punctuation, cfg.auto_punctuation);
+
+        let lang_id = state.full_lang_id_from_state();
+        let detected_language = whisper_rs::get_lang_str(lang_id)
+            .unwrap_or(if cfg.language.is_empty() { "?" } else { &cfg.language })
+            .to_string();
+
+        Ok(TranscriptionResult {
+            text: cleaned,
+            detected_language,
+        })
+    }
+}
+
+fn segment_avg_logprob(seg: &whisper_rs::WhisperSegment<'_>) -> f32 {
+    let n = seg.n_tokens();
+    if n <= 0 {
+        return 0.0;
+    }
+    let mut sum = 0.0_f32;
+    let mut count = 0_usize;
+    for i in 0..n {
+        if let Some(tok) = seg.get_token(i) {
+            sum += tok.token_data().plog;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        0.0
+    } else {
+        sum / count as f32
+    }
+}

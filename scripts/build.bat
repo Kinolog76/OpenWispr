@@ -1,29 +1,29 @@
 @echo off
-REM Build the standalone OpenWispr.exe bundle with PyInstaller.
-REM Output: dist\OpenWispr\OpenWispr.exe (run from the repo root).
+REM Build standalone OpenWispr.exe in release mode and copy to dist\OpenWispr\.
 cd /d "%~dp0.."
 
-if not exist .venv (
-    echo Run scripts\run.bat once first to create the environment.
+if exist "C:\Program Files\LLVM\bin\libclang.dll" (
+    set "LIBCLANG_PATH=C:\Program Files\LLVM\bin"
+)
+if exist "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "PATH=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%"
+)
+
+echo Building release binary...
+cargo build --release
+if errorlevel 1 (
+    echo Build failed.
     pause
     exit /b 1
 )
 
-call .venv\Scripts\activate.bat
-
-echo Installing build tools...
-pip install pyinstaller >nul
-
-echo Generating icon...
-python packaging\make_icon_file.py
-
-echo Building (this takes a few minutes)...
-pyinstaller --noconfirm --clean packaging\OpenWispr.spec
+if not exist dist\OpenWispr mkdir dist\OpenWispr
+copy /Y target\release\OpenWispr.exe dist\OpenWispr\OpenWispr.exe >nul
 
 echo.
 echo ============================================================
-echo Build done. Test it:  dist\OpenWispr\OpenWispr.exe
-echo Then build the installer:
+echo Build done: dist\OpenWispr\OpenWispr.exe
+echo Optional installer:
 echo   "%%LOCALAPPDATA%%\Programs\Inno Setup 6\ISCC.exe" packaging\installer.iss
 echo ============================================================
 pause

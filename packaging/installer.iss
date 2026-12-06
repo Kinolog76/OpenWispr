@@ -5,7 +5,7 @@
 ; SourceDir is the repo root, so all paths below are relative to it.
 
 #define MyAppName "OpenWispr"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppExe "OpenWispr.exe"
 
 [Setup]
@@ -24,7 +24,6 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
 ArchitecturesInstallIn64BitMode=x64compatible
-SetupIconFile=app.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 
 [Languages]

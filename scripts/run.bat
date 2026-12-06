@@ -1,25 +1,14 @@
 @echo off
-REM Run OpenWispr from source. First run creates the venv and installs deps.
+REM Build and run OpenWispr (Rust) in release mode.
 cd /d "%~dp0.."
 
-if not exist .venv (
-    echo Creating virtual environment...
-    python -m venv .venv
-    if errorlevel 1 (
-        echo.
-        echo Python not found. Install Python 3.10+ from https://python.org
-        echo and tick "Add python.exe to PATH" during setup.
-        pause
-        exit /b 1
-    )
+if exist "C:\Program Files\LLVM\bin\libclang.dll" (
+    set "LIBCLANG_PATH=C:\Program Files\LLVM\bin"
+)
+if exist "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+    set "PATH=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%"
 )
 
-call .venv\Scripts\activate.bat
-echo Installing / checking dependencies...
-python -m pip install --upgrade pip >nul
-pip install -r requirements.txt
-
-echo.
-echo Starting OpenWispr...
-python -m openwispr
+echo Building and starting OpenWispr...
+cargo run --release
 pause

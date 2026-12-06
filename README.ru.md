@@ -1,15 +1,15 @@
 <div align="center">
 
-# 🎙️ OpenWispr
+# 🎙️ OpenWispr (Rust)
 
-**Бесплатный офлайн-голосовой ввод текста для Windows.**
+**Бесплатный офлайн-голосовой ввод текста для Windows — нативный бинарник на Rust.**
 
 Зажми клавишу, говори, отпусти — речь распознаётся локально и вставляется
 в любое активное окно. Свободная open-source-версия идеи
 [Wispr Flow](https://wisprflow.ai/).
 
 ![platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![python](https://img.shields.io/badge/python-3.10%E2%80%933.12-blue)
+![rust](https://img.shields.io/badge/rust-2024-orange)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![offline](https://img.shields.io/badge/100%25-offline-success)
 
@@ -21,123 +21,71 @@
 
 ## ✨ Возможности
 
+- ⚡ **Нативный бинарник на Rust** — мгновенный запуск, низкое потребление памяти,
+  один исполняемый файл `OpenWispr.exe` без Python и виртуальных окружений.
 - 🗣️ **Ввод в любом окне** — браузер, Word, мессенджеры, IDE.
 - 🔒 **Полностью офлайн** — распознавание локально через
-  [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Без облака,
-  ключей и подписки. Звук не покидает компьютер.
+  [`whisper-rs`](https://docs.rs/whisper-rs) (`whisper.cpp`) и встроенный
+  Silero VAD (`silero-vad-crs`). Без облака и подписок.
 - 🌍 **Много языков** — русский, украинский, английский и ещё ~90.
 - ⌨️ **Свой хоткей** — зажать-и-держать или переключатель; любая комбинация
-  модификаторов (по умолчанию `Ctrl+Win`).
-- 🎛️ **Окно настроек** — клик по иконке в трее: модель, язык, хоткей,
-  автозапуск. Конфиги руками править не нужно.
-- 🚀 **Автозапуск** — опционально стартует тихо вместе с Windows.
-- 🔔 **Статус по цвету иконки** — зелёная (готов), красная (запись),
-  синяя (обработка).
-- 📋 **Вставка под любую раскладку** — через буфер обмена, надёжно для
-  кириллицы и эмодзи.
+  модификаторов (`Ctrl+Win` по умолчанию).
+- 🎛️ **Нативное окно настроек** — на базе `eframe`/`egui` по клику на иконку в трее.
+- 🚀 **Автозапуск** — опционально через `HKCU\...\Run`.
+- 🔔 **Статус по цвету иконки** — серая (загрузка), зелёная (готов),
+  красная (запись), синяя (обработка).
+- 📋 **Вставка под любую раскладку** — через буфер обмена (`Ctrl+V` по
+  виртуальному коду `VK_V`), надёжно для кириллицы и эмодзи.
 
-## 🚀 Установка
+## 🚀 Сборка и запуск из исходников
 
-### Вариант А — установщик (проще всего)
+### Требования для сборки на Windows
 
-Скачай **`OpenWispr-Setup.exe`** со страницы [Releases](../../releases) и запусти.
-Ставится как обычная программа (меню Пуск, опционально ярлык на рабочий стол и
-автозапуск, деинсталлятор). Без прав админа, Python не нужен.
+- [Rust](https://rustup.rs/) (stable MSVC)
+- Visual Studio 2022 Build Tools (MSVC + CMake)
+- LLVM (`winget install LLVM.LLVM`) — для `bindgen` при сборке `whisper-rs-sys`
 
-> Первый запуск скачает модель Whisper (~460 МБ для `small`) в
-> `%USERPROFILE%\.cache\huggingface`. Нужен интернет один раз — дальше офлайн.
-
-### Вариант Б — из исходников
+### Запуск
 
 ```powershell
-git clone https://github.com/<логин>/OpenWispr.git
-cd OpenWispr
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m openwispr
+cargo test
+cargo run --release
 ```
 
-Или двойной клик по **`scripts\run.bat`** (создаст окружение и поставит
-зависимости при первом запуске). Нужен [Python 3.10+](https://www.python.org/downloads/).
+Либо двойной клик по **`scripts\run.bat`** (или **`scripts\build.bat`** для сборки `dist\OpenWispr\OpenWispr.exe`).
 
-## 🎧 Как пользоваться
+Доступные флаги CLI:
+- `OpenWispr.exe` — запуск в системном трее
+- `OpenWispr.exe --settings` — открыть окно настроек
+- `OpenWispr.exe --selftest` — записать 5 секунд с микрофона и вывести распознанный текст
 
-1. Запусти — иконка в трее серая (загрузка), затем **зелёная** (готов).
-2. Поставь курсор в любое поле ввода.
-3. **Зажми `Ctrl+Win`**, говори, отпусти.
-4. Иконка синеет на время распознавания, текст появляется у курсора.
+### Опциональное GPU-ускорение (Vulkan / CUDA)
 
-**Клик по иконке в трее** — окно настроек. Правый клик → **Выход**.
-
-## 🎛️ Настройки
-
-Всё меняется в окне настроек из трея (хранится в
-`%APPDATA%\OpenWispr\config.json`):
-
-| Настройка | Что делает |
-|---|---|
-| **Модель** | `tiny`/`base`/`small`/`medium`/`large-v3`/`large-v3-turbo` — больше = точнее, но медленнее. |
-| **Устройство** | `cpu` или `cuda` (NVIDIA GPU, нужны библиотеки CUDA). |
-| **Точность** | `int8` для CPU, `float16` для GPU. |
-| **Язык** | Код вроде `ru`/`en` быстрее и точнее автоопределения. |
-| **Beam** | `1` — быстрее, `5` — точнее (по умолчанию). |
-| **Фильтр тишины (VAD)** | Обрезает паузы — меньше «галлюцинаций» на тишине. |
-| **Автопунктуация** | Подсказывает модели ставить запятые, точки и заглавные буквы. |
-| **Голосовые команды** | Скажите «запятая», «точка», «новая строка» — вставится знак. По умолчанию выключено. |
-| **Свой словарь** | Имена и термины через запятую — модель будет их узнавать. |
-| **Хоткей** | Любая комбинация Ctrl/Win/Alt/Shift; держать или переключать. |
-| **Вставка** | Буфер `Ctrl+V` (по умолч.) или посимвольный ввод. |
-| **Автозапуск** | Старт вместе с Windows. |
-
-> Смена модели/устройства перезагружает модель после сохранения; хоткей,
-> язык и остальное применяются сразу.
-
-### Ускорение на GPU (NVIDIA)
-
-Поставь устройство `cuda`, точность `float16` (рекомендуемая модель —
-`large-v3-turbo`), затем установи рантайм CUDA в venv проекта:
+При наличии Vulkan SDK или CUDA Toolkit можно собрать бинарник с аппаратным ускорением:
 
 ```powershell
-.venv\Scripts\python.exe -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu12 nvidia-cuda-runtime-cu12 nvidia-nvjitlink-cu12
+cargo build --release --features vulkan
+# или для NVIDIA CUDA:
+cargo build --release --features cuda
 ```
 
-Приложение само найдёт эти библиотеки при запуске и настроит путь поиска DLL —
-вручную трогать `PATH` не нужно. Если всё равно не грузится — проверь
-`nvidia-smi`: должен показывать GPU и версию драйвера, совместимую с CUDA 12.x.
-
-## 🛠️ Сборка установщика
-
-```powershell
-scripts\build.bat                                                          # PyInstaller -> dist\OpenWispr\
-"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" packaging\installer.iss     # -> Output\OpenWispr-Setup.exe
-```
-
-- **PyInstaller** пакует приложение в `dist\OpenWispr\OpenWispr.exe`
-  (см. [`packaging/OpenWispr.spec`](packaging/OpenWispr.spec)).
-- **[Inno Setup](https://jrsoftware.org/isdl.php)** оборачивает в установщик
-  (см. [`packaging/installer.iss`](packaging/installer.iss)).
-- Для сборки нужен **Python 3.12** — в Python 3.10.0 есть баг `dis`, который
-  ломает PyInstaller. Само приложение работает и на 3.10+.
+> При первом запуске приложение автоматически скачивает GGML-модель Whisper
+> (~460 МБ для `small`) в `%USERPROFILE%\.cache\openwispr\models\`.
 
 ## 📁 Структура проекта
 
 ```
-openwispr/    app.py · config.py · settings_window.py · __main__.py   (приложение)
-packaging/    OpenWispr.spec · installer.iss · make_icon_file.py · OpenWispr.vbs
-scripts/      run.bat · build.bat · install-autostart.bat · remove-autostart.bat
+src/
+  main.rs          Точка входа и CLI (--settings, --selftest)
+  config.rs        Конфигурация %APPDATA%\OpenWispr\config.json и автозапуск
+  audio.rs         Захват аудио (cpal), выбор микрофона и ресемплинг в 16 кГц
+  vad.rs           Фильтр тишины Silero VAD (silero-vad-crs)
+  transcriber.rs   Загрузка моделей и распознавание через whisper-rs
+  textproc.rs      Постобработка текста, удаление филлеров/галлюцинаций, голосовая пунктуация
+  win_input.rs     Глобальный хук клавиш (WH_KEYBOARD_LL), SendInput, буфер обмена
+  tray.rs          Иконка и меню в системном трее
+  settings_ui.rs   Окно настроек на eframe/egui
 ```
-
-## 🔐 Приватность
-
-Звук пишется, распознаётся на устройстве и сразу отбрасывается. Ничего не
-загружается в сеть. Единственный сетевой запрос — разовое скачивание модели при
-первом запуске.
-
-## 🤝 Вклад
-
-Issues и PR приветствуются. Идеи: голосовые команды («новая строка»), поддержка
-macOS/Linux, ИИ-чистка текста, графический оверлей.
 
 ## 📄 Лицензия
 
