@@ -232,7 +232,7 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
-            This release fixes the missing tray icon and upgrades existing installations in place. Your settings and cached GGML models stay available.
+            These Windows installers update existing installations in place and preserve settings and cached GGML models.
 
             | Windows installer | Choose this build |
             | --- | --- |
@@ -240,3 +240,5 @@ jobs:
             | **OpenWispr-Setup-Intel-AMD-AVX2.exe** | Intel and AMD PCs with AVX2 |
             | **OpenWispr-Setup-Intel-AMD-AVX2-OpenMP.exe** | AVX2 with OpenMP threading |
             | **OpenWispr-Setup-ARM64.exe** | Windows on Arm, including Snapdragon PCs |
+
+            [Download the macOS beta](https://github.com/Kinolog76/OpenWispr/releases/tag/macos-v1.2.2-beta.1) for Apple Silicon and Intel Macs.
