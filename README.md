@@ -70,7 +70,7 @@ The screenshots show an earlier Settings layout that included the legacy precisi
 
 ## macOS preview
 
-OpenWispr for macOS is a menu bar app for Apple Silicon and Intel Macs running macOS 13 or later. The [macOS build](https://github.com/Kinolog76/OpenWispr/actions/workflows/macos.yml) packages both architectures into one `OpenWispr.app`. Its preview archive uses an ad hoc signature.
+OpenWispr for macOS is a menu bar app for Apple Silicon and Intel Macs running macOS 13 or later. Download `OpenWispr-macOS.zip` from the [macOS beta release](https://github.com/Kinolog76/OpenWispr/releases/tag/macos-v1.2.2-beta.1), then extract and open `OpenWispr.app`. The beta uses an ad hoc signature and has no Apple notarization.
 
 Open the microphone icon in the menu bar and select **Keyboard Permissions**. Allow **Input Monitoring** for the global shortcut, **Accessibility** for inserting text, and **Microphone** when macOS asks to record. Hold **Control+Command (⌃⌘)** to dictate and release to insert text. You can select **Control, Command, Option,** and **Shift** in Settings. Clipboard insertion uses **Command+V**.
 

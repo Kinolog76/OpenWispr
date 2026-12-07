@@ -68,7 +68,7 @@
 
 ## Предварительная версия для macOS
 
-OpenWispr для macOS работает в строке меню на Mac с Apple Silicon и Intel, начиная с macOS 13. [Сборка macOS](https://github.com/Kinolog76/OpenWispr/actions/workflows/macos.yml) упаковывает обе архитектуры в один `OpenWispr.app`. У предварительного архива локальная подпись ad hoc.
+OpenWispr для macOS работает в строке меню на Mac с Apple Silicon и Intel, начиная с macOS 13. Скачайте `OpenWispr-macOS.zip` со [страницы бета-релиза](https://github.com/Kinolog76/OpenWispr/releases/tag/macos-v1.2.2-beta.1), распакуйте архив и откройте `OpenWispr.app`. Бета-сборка подписана подписью ad hoc и не проходила нотариальное заверение Apple.
 
 Нажмите значок микрофона в строке меню и выберите **Разрешения клавиатуры**. Разрешите **Мониторинг ввода** для горячих клавиш, **Универсальный доступ** для вставки текста и **Микрофон**, когда macOS запросит доступ к записи. Удерживайте **Control+Command (⌃⌘)** во время диктовки и отпустите клавиши для вставки. В настройках доступны **Control, Command, Option** и **Shift**. Вставка через буфер использует **Command+V**.
 
