@@ -79,7 +79,7 @@ begin
       if not VarIsNull(Process.ExecutablePath) then
       begin
         ImagePath := Process.ExecutablePath;
-        RegisterExtraCloseApplicationsResource(ImagePath);
+        RegisterExtraCloseApplicationsResource(False, ImagePath);
       end;
     end;
   except
