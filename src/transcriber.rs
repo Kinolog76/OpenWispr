@@ -25,10 +25,15 @@ pub fn model_filename(model_size: &str) -> &'static str {
 }
 
 pub fn models_dir() -> PathBuf {
-    let base = std::env::var_os("USERPROFILE")
+    #[cfg(windows)]
+    let dir = std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
-        .unwrap_or_else(crate::config::config_dir);
-    let dir = base.join(".cache").join("openwispr").join("models");
+        .unwrap_or_else(crate::config::config_dir)
+        .join(".cache/openwispr/models");
+    #[cfg(target_os = "macos")]
+    let dir = std::env::home_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Library/Caches/OpenWispr/models");
     let _ = fs::create_dir_all(&dir);
     dir
 }

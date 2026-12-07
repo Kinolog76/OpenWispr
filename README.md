@@ -68,7 +68,13 @@ The screenshots show an earlier Settings layout that included the legacy precisi
 - Live microphone input selector and real-time level meter inside Settings › System.
 - Optional silent startup with Windows under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no admin rights required).
 
-## Install
+## macOS preview
+
+OpenWispr for macOS is a menu bar app for Apple Silicon and Intel Macs running macOS 13 or later. The [macOS build](https://github.com/Kinolog76/OpenWispr/actions/workflows/macos.yml) packages both architectures into one `OpenWispr.app`. Its preview archive uses an ad hoc signature.
+
+Open the microphone icon in the menu bar and select **Keyboard Permissions**. Allow **Input Monitoring** for the global shortcut, **Accessibility** for inserting text, and **Microphone** when macOS asks to record. Hold **Control+Command (⌃⌘)** to dictate and release to insert text. You can select **Control, Command, Option,** and **Shift** in Settings. Clipboard insertion uses **Command+V**.
+
+## Windows installation
 
 Choose one of the four [Windows installers](https://github.com/Kinolog76/OpenWispr/releases/latest). All include the required Visual C++ libraries and upgrade an existing installation in the same folder while preserving settings and cached GGML models.
 

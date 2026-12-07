@@ -5,7 +5,7 @@ use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use crate::win_input;
+use crate::input;
 
 pub const SAMPLE_RATE: u32 = 16_000;
 
@@ -154,7 +154,7 @@ impl Recorder {
         }
         let ok = ack_rx.recv().unwrap_or(false);
         if ok {
-            win_input::beep(880, 120);
+            input::beep(880, 120);
         }
         ok
     }
@@ -165,7 +165,7 @@ impl Recorder {
             return None;
         }
         let audio = reply_rx.recv().ok().flatten();
-        win_input::beep(440, 120);
+        input::beep(440, 120);
         audio
     }
 

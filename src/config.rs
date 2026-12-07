@@ -4,14 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ, RegCloseKey, RegCreateKeyExW,
-    RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
-};
-
 pub const APP_NAME: &str = "OpenWispr";
-const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -58,10 +51,15 @@ impl Default for Config {
 }
 
 pub fn config_dir() -> PathBuf {
+    #[cfg(windows)]
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(target_os = "macos")]
+    let base = std::env::home_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Library/Application Support");
     let path = base.join(APP_NAME);
     let _ = fs::create_dir_all(&path);
     path
@@ -95,103 +93,119 @@ pub fn save(cfg: &Config) -> std::io::Result<()> {
     Ok(())
 }
 
-fn to_wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+#[cfg(windows)]
+pub use autostart::{autostart_enabled, set_autostart};
 
-fn legacy_startup_shortcut() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA")?;
-    Some(
-        PathBuf::from(appdata)
-            .join("Microsoft")
-            .join("Windows")
-            .join("Start Menu")
-            .join("Programs")
-            .join("Startup")
-            .join(format!("{APP_NAME}.lnk")),
-    )
-}
-
-pub fn autostart_enabled() -> bool {
-    if legacy_startup_shortcut().is_some_and(|p| p.exists()) {
-        return true;
-    }
-
-    let subkey = to_wide(RUN_SUBKEY);
-    let value_name = to_wide(APP_NAME);
-    let mut hkey = std::ptr::null_mut();
-
-    let status = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
-    if status != ERROR_SUCCESS {
-        return false;
-    }
-
-    let mut data_type: u32 = 0;
-    let mut data_len: u32 = 0;
-    let query = unsafe {
-        RegQueryValueExW(
-            hkey,
-            value_name.as_ptr(),
-            std::ptr::null_mut(),
-            &mut data_type,
-            std::ptr::null_mut(),
-            &mut data_len,
-        )
+#[cfg(windows)]
+mod autostart {
+    use super::{APP_NAME, PathBuf, fs};
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ, RegCloseKey, RegCreateKeyExW,
+        RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
-    unsafe { RegCloseKey(hkey) };
-    query == ERROR_SUCCESS && data_len > 0
-}
 
-pub fn set_autostart(enabled: bool) {
-    let subkey = to_wide(RUN_SUBKEY);
-    let value_name = to_wide(APP_NAME);
 
-    if !enabled {
-        if let Some(lnk) = legacy_startup_shortcut() {
-            let _ = fs::remove_file(lnk);
+    const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn legacy_startup_shortcut() -> Option<PathBuf> {
+        let appdata = std::env::var_os("APPDATA")?;
+        Some(
+            PathBuf::from(appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs")
+                .join("Startup")
+                .join(format!("{APP_NAME}.lnk")),
+        )
+    }
+
+    pub fn autostart_enabled() -> bool {
+        if legacy_startup_shortcut().is_some_and(|p| p.exists()) {
+            return true;
         }
+
+        let subkey = to_wide(RUN_SUBKEY);
+        let value_name = to_wide(APP_NAME);
         let mut hkey = std::ptr::null_mut();
-        let status =
-            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_WRITE, &mut hkey) };
-        if status == ERROR_SUCCESS {
-            unsafe {
-                RegDeleteValueW(hkey, value_name.as_ptr());
-                RegCloseKey(hkey);
-            }
-        }
-        return;
-    }
 
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let cmd = format!("\"{}\"", exe.display());
-    let wide_cmd = to_wide(&cmd);
-    let mut hkey = std::ptr::null_mut();
-    let status = unsafe {
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            subkey.as_ptr(),
-            0,
-            std::ptr::null_mut(),
-            0,
-            KEY_WRITE,
-            std::ptr::null_mut(),
-            &mut hkey,
-            std::ptr::null_mut(),
-        )
-    };
-    if status == ERROR_SUCCESS {
-        unsafe {
-            RegSetValueExW(
+        let status = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+        if status != ERROR_SUCCESS {
+            return false;
+        }
+
+        let mut data_type: u32 = 0;
+        let mut data_len: u32 = 0;
+        let query = unsafe {
+            RegQueryValueExW(
                 hkey,
                 value_name.as_ptr(),
+                std::ptr::null_mut(),
+                &mut data_type,
+                std::ptr::null_mut(),
+                &mut data_len,
+            )
+        };
+        unsafe { RegCloseKey(hkey) };
+        query == ERROR_SUCCESS && data_len > 0
+    }
+
+    pub fn set_autostart(enabled: bool) {
+        let subkey = to_wide(RUN_SUBKEY);
+        let value_name = to_wide(APP_NAME);
+
+        if !enabled {
+            if let Some(lnk) = legacy_startup_shortcut() {
+                let _ = fs::remove_file(lnk);
+            }
+            let mut hkey = std::ptr::null_mut();
+            let status =
+                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_WRITE, &mut hkey) };
+            if status == ERROR_SUCCESS {
+                unsafe {
+                    RegDeleteValueW(hkey, value_name.as_ptr());
+                    RegCloseKey(hkey);
+                }
+            }
+            return;
+        }
+
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let cmd = format!("\"{}\"", exe.display());
+        let wide_cmd = to_wide(&cmd);
+        let mut hkey = std::ptr::null_mut();
+        let status = unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
                 0,
-                REG_SZ,
-                wide_cmd.as_ptr() as *const u8,
-                (wide_cmd.len() * std::mem::size_of::<u16>()) as u32,
-            );
-            RegCloseKey(hkey);
+                std::ptr::null_mut(),
+                0,
+                KEY_WRITE,
+                std::ptr::null_mut(),
+                &mut hkey,
+                std::ptr::null_mut(),
+            )
+        };
+        if status == ERROR_SUCCESS {
+            unsafe {
+                RegSetValueExW(
+                    hkey,
+                    value_name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    wide_cmd.as_ptr() as *const u8,
+                    (wide_cmd.len() * std::mem::size_of::<u16>()) as u32,
+                );
+                RegCloseKey(hkey);
+            }
         }
     }
 }

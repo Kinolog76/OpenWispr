@@ -1,6 +1,7 @@
 //! UI localization with Windows system language auto-detection,
 //! major CIS and EU languages, and English fallback.
 
+#[cfg(windows)]
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,7 @@ impl Lang {
         }
     }
 
+    #[cfg(any(windows, test))]
     pub fn from_win_langid(langid: u16) -> Self {
         match langid & 0x03FF {
             0x09 => Self::En, // English
@@ -90,9 +92,18 @@ impl Lang {
         }
     }
 
+    #[cfg(windows)]
     pub fn detect_system() -> Self {
         let langid = unsafe { GetUserDefaultUILanguage() };
         Self::from_win_langid(langid)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn detect_system() -> Self {
+        sys_locale::get_locale()
+            .as_deref()
+            .and_then(Self::from_code)
+            .unwrap_or(Self::En)
     }
 
     pub fn resolve(configured: &str) -> Self {

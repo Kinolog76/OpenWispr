@@ -3,7 +3,7 @@ name = "openwispr"
 version = "1.2.2"
 edition = "2024"
 rust-version = "1.95"
-description = "Free, offline, system-wide voice dictation for Windows (Rust rewrite)"
+description = "Free, offline, system-wide voice dictation"
 license = "MIT"
 build = "build.rs"
 
@@ -30,6 +30,13 @@ tempfile = "3"
 tray-icon = "0.28"
 ureq = { version = "3.6", default-features = false, features = ["native-tls", "gzip"] }
 whisper-rs = "0.16"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+sys-locale = "0.3"
+winit = { version = "0.30", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",

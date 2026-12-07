@@ -1,27 +1,34 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod audio;
 mod config;
 mod i18n;
 mod settings_ui;
+#[cfg_attr(target_os = "macos", path = "macos/single_instance.rs")]
 mod single_instance;
 mod textproc;
 mod transcriber;
 mod tray;
 mod ui;
 mod vad;
-mod win_input;
+#[cfg_attr(target_os = "macos", path = "macos/input.rs")]
+#[cfg_attr(windows, path = "win_input.rs")]
+mod input;
 
 use std::time::Duration;
+#[cfg(windows)]
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{PROCESS_SYSTEM_DPI_AWARE, SetProcessDpiAwareness};
 
+#[cfg(windows)]
 fn enable_dpi_awareness() {
     unsafe {
         let _ = SetProcessDpiAwareness(PROCESS_SYSTEM_DPI_AWARE);
     }
 }
 
+#[cfg(windows)]
 fn attach_parent_console() {
     unsafe {
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
@@ -29,6 +36,7 @@ fn attach_parent_console() {
 }
 
 fn selftest(seconds: u64) -> Result<(), String> {
+    #[cfg(windows)]
     attach_parent_console();
     let cfg = config::load();
     let input = if cfg.input_device.is_empty() {
@@ -59,6 +67,7 @@ fn selftest(seconds: u64) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(windows)]
     enable_dpi_awareness();
     let args: Vec<_> = std::env::args_os().collect();
 

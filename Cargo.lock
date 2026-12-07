@@ -3040,14 +3040,17 @@ dependencies = [
  "cpal",
  "eframe",
  "fancy-regex",
+ "libc",
  "serde",
  "serde_json",
  "silero-vad-crs",
+ "sys-locale",
  "tempfile",
  "tray-icon",
  "ureq",
  "whisper-rs",
  "windows-sys 0.61.2",
+ "winit",
  "winres",
 ]
 

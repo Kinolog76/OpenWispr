@@ -44,9 +44,18 @@ const SPEECH_LANGS: &[(&str, &str)] = &[
 ];
 
 const MOD_KEYS: &[(&str, &str)] = &[
+    #[cfg(windows)]
     ("ctrl", "Ctrl"),
+    #[cfg(target_os = "macos")]
+    ("ctrl", "Control"),
+    #[cfg(windows)]
     ("win", "Win"),
+    #[cfg(target_os = "macos")]
+    ("win", "Command"),
+    #[cfg(windows)]
     ("alt", "Alt"),
+    #[cfg(target_os = "macos")]
+    ("alt", "Option"),
     ("shift", "Shift"),
 ];
 
@@ -133,7 +142,10 @@ impl SettingsApp {
         } else {
             String::new()
         };
+        #[cfg(windows)]
         let autostart = config::autostart_enabled();
+        #[cfg(target_os = "macos")]
+        let autostart = false;
 
         Self {
             page: Page::Recognition,
@@ -192,6 +204,7 @@ impl SettingsApp {
             return;
         }
         self.save_error = None;
+        #[cfg(windows)]
         config::set_autostart(self.autostart);
         self.saved_cfg = self.cfg.clone();
         self.saved_autostart = self.autostart;
@@ -334,19 +347,27 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn open_in_explorer(path: &std::path::Path) {
-    let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
+fn reveal_folder(path: &std::path::Path) {
+    #[cfg(windows)]
+    let command = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let command = "open";
+    let _ = std::process::Command::new(command).arg(path).spawn();
 }
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.last_status_poll.elapsed() >= Duration::from_millis(800) {
             self.model_ready = single_instance::is_model_ready_flag();
+            #[cfg(target_os = "macos")]
+            if single_instance::should_focus_settings() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
             self.last_status_poll = Instant::now();
         }
         ui.ctx().request_repaint_after(Duration::from_millis(800));
 
-        if ui.ctx().input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+        if ui.ctx().input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
             self.save();
         }
 
@@ -508,7 +529,7 @@ impl eframe::App for SettingsApp {
                             s.btn_save,
                             Vec2::new(112.0, 34.0),
                         )
-                        .on_hover_text("Ctrl+S")
+                        .on_hover_text(if cfg!(target_os = "macos") { "⌘S" } else { "Ctrl+S" })
                         .clicked()
                         {
                             self.save();
@@ -771,6 +792,7 @@ impl SettingsApp {
 
                     ui::divider(ui, p);
 
+                    #[cfg(windows)]
                     ui::section_row(ui, p, s.lbl_device, s.hint_device, 136.0, |ui| {
                         let items = [("cpu".to_string(), "CPU"), ("cuda".to_string(), "GPU")];
                         ui::segmented(ui, p, &mut self.cfg.device, &items, 66.0);
@@ -908,11 +930,18 @@ impl SettingsApp {
                 ui::card(ui, p, |ui| {
                     ui.label(RichText::new(s.lbl_insert_mode).strong().size(13.5).color(p.text));
                     ui.add_space(8.0);
-                    if ui::option_card(ui, p, self.cfg.paste_mode, s.paste_title, s.paste_desc) {
+                    #[cfg(windows)]
+                    let (paste_title, type_title) = (s.paste_title, s.type_title);
+                    #[cfg(target_os = "macos")]
+                    let (paste_title, type_title) = (
+                        &*s.paste_title.replace("Ctrl+V", "⌘V").replace("Strg+V", "⌘V"),
+                        s.type_title.trim_end_matches(" (SendInput Unicode)"),
+                    );
+                    if ui::option_card(ui, p, self.cfg.paste_mode, paste_title, s.paste_desc) {
                         self.cfg.paste_mode = true;
                     }
                     ui.add_space(8.0);
-                    if ui::option_card(ui, p, !self.cfg.paste_mode, s.type_title, s.type_desc) {
+                    if ui::option_card(ui, p, !self.cfg.paste_mode, type_title, s.type_desc) {
                         self.cfg.paste_mode = false;
                     }
 
@@ -1032,18 +1061,31 @@ impl SettingsApp {
                         self.mic_monitor = MicMonitor::start(&self.mic_choice).ok();
                     }
 
-                    ui::divider(ui, p);
+                    #[cfg(windows)]
+                    {
+                        ui::divider(ui, p);
 
-                    ui::section_row(
-                        ui,
-                        p,
-                        s.lbl_autostart,
-                        s.hint_autostart,
-                        ui::TOGGLE_WIDTH,
-                        |ui| {
-                            ui::toggle(ui, p, &mut self.autostart);
-                        },
-                    );
+                        ui::section_row(
+                            ui,
+                            p,
+                            s.lbl_autostart,
+                            s.hint_autostart,
+                            ui::TOGGLE_WIDTH,
+                            |ui| {
+                                ui::toggle(ui, p, &mut self.autostart);
+                            },
+                        );
+                    }
+
+                    #[cfg(target_os = "macos")]
+                    {
+                        ui::divider(ui, p);
+                        let (label, hint) = crate::input::permissions_labels(lang);
+                        if ui.button(label).clicked() {
+                            crate::input::request_permissions();
+                        }
+                        ui.label(hint);
+                    }
                 });
 
                 ui::card(ui, p, |ui| {
@@ -1074,7 +1116,7 @@ impl SettingsApp {
                         )
                         .clicked()
                         {
-                            open_in_explorer(&transcriber::models_dir());
+                            reveal_folder(&transcriber::models_dir());
                         }
 
                         if ui::button(
@@ -1086,7 +1128,7 @@ impl SettingsApp {
                         )
                         .clicked()
                         {
-                            open_in_explorer(&config::config_dir());
+                            reveal_folder(&config::config_dir());
                         }
                     });
                 });
