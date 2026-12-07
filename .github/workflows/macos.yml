@@ -22,7 +22,7 @@ jobs:
         include:
           - runner: macos-15
             target: aarch64-apple-darwin
-          - runner: macos-15-intel
+          - runner: macos-15
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     env:
@@ -47,7 +47,15 @@ jobs:
         run: echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
       - name: Test and build
         run: |
-          cargo test --release --locked --target ${{ matrix.target }}
+          if [[ "${{ matrix.target }}" == x86_64-apple-darwin ]]; then
+            if arch -x86_64 /usr/bin/true; then
+              CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER="arch -x86_64" cargo test --release --locked --target x86_64-apple-darwin
+            else
+              echo "::warning::Rosetta is unavailable. Building the Intel slice without executing its tests."
+            fi
+          else
+            cargo test --release --locked --target aarch64-apple-darwin
+          fi
           cargo build --release --locked --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
