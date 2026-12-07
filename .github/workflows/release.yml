@@ -72,6 +72,11 @@ jobs:
         shell: pwsh
         run: ./packaging/stage-runtime.ps1 x64
 
+      - name: Stage the OpenMP runtime for Setup
+        if: matrix.name == 'win-x64-cpu-openmp'
+        shell: pwsh
+        run: ./packaging/stage-runtime.ps1 openmp
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -148,7 +153,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Build the universal Windows installer
+      - name: Build the four Windows installers
         shell: pwsh
         run: |
           $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
@@ -157,8 +162,10 @@ jobs:
           }
           if (!(Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler was not found.' }
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          & $compiler "/DAppVersion=$version" packaging/installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($variant in 'Intel-AMD', 'Intel-AMD-AVX2', 'Intel-AMD-AVX2-OpenMP', 'ARM64') {
+            & $compiler "/DAppVersion=$version" "/DVariant=$variant" packaging/installer.iss
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           "INNO_SETUP_COMPILER=$compiler" >> $env:GITHUB_ENV
 
       - name: Test upgrading the legacy installer
@@ -176,11 +183,10 @@ jobs:
           "tag=$ver" >> $env:GITHUB_OUTPUT
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           $binaries = @(
-            'OpenWispr-Setup.exe',
-            'OpenWispr-Portable-Intel-AMD.exe',
-            'OpenWispr-Portable-Intel-AMD-AVX2.exe',
-            'OpenWispr-Portable-Intel-AMD-AVX2-OpenMP.exe',
-            'OpenWispr-Portable-ARM64.exe'
+            'OpenWispr-Setup-Intel-AMD.exe',
+            'OpenWispr-Setup-Intel-AMD-AVX2.exe',
+            'OpenWispr-Setup-Intel-AMD-AVX2-OpenMP.exe',
+            'OpenWispr-Setup-ARM64.exe'
           )
           foreach ($binary in $binaries) {
             Copy-Item -LiteralPath "dist/$binary" -Destination artifacts -ErrorAction Stop
@@ -226,6 +232,11 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
-            Download **OpenWispr-Setup.exe** for Windows. It selects Intel/AMD or ARM64 automatically and updates an existing OpenWispr installation in place. Your settings and cached Whisper models stay available.
+            This release fixes the missing tray icon and upgrades existing installations in place. Your settings and cached GGML models stay available.
 
-            The **Portable** executables are optional downloads. Use **Intel-AMD** for maximum x64 compatibility or select **ARM64** for Windows on Arm.
+            | Windows installer | Choose this build |
+            | --- | --- |
+            | **OpenWispr-Setup-Intel-AMD.exe** | Standard choice for Intel and AMD PCs |
+            | **OpenWispr-Setup-Intel-AMD-AVX2.exe** | Intel and AMD PCs with AVX2 |
+            | **OpenWispr-Setup-Intel-AMD-AVX2-OpenMP.exe** | AVX2 with OpenMP threading |
+            | **OpenWispr-Setup-ARM64.exe** | Windows on Arm, including Snapdragon PCs |

@@ -11,7 +11,7 @@ function Invoke-Setup([string]$Path, [string[]]$Arguments, [string]$Log) {
     }
 }
 
-$setup = (Resolve-Path 'dist/OpenWispr-Setup.exe').Path
+$setup = (Resolve-Path 'dist/OpenWispr-Setup-Intel-AMD.exe').Path
 $fixture = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'openwispr-upgrade-test')
 $oldPayload = New-Item -ItemType Directory -Path (Join-Path $fixture.FullName 'dist/OpenWispr') -Force
 $installed = Join-Path $fixture.FullName 'existing install'
@@ -47,3 +47,14 @@ if ((Test-Path -LiteralPath $startup) -or (Get-ItemPropertyValue -LiteralPath $r
     throw 'Setup did not migrate the legacy startup shortcut to the updated executable.'
 }
 'Legacy install upgraded in place with configuration and startup preserved.'
+
+if ([System.Runtime.Intrinsics.X86.Avx2]::IsSupported) {
+    $openmp = (Resolve-Path 'dist/OpenWispr-Setup-Intel-AMD-AVX2-OpenMP.exe').Path
+    Invoke-Setup $openmp $silent (Join-Path $fixture.FullName 'switch-variant.log')
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath 'dist/OpenWispr-Portable-Intel-AMD-AVX2-OpenMP.exe').Hash) {
+        throw 'Switching installer variants did not replace the installed executable.'
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $installed 'vcomp140.dll'))) { throw 'OpenMP runtime is missing.' }
+    if ((Get-FileHash -LiteralPath $config).Hash -ne $configHash) { throw 'Switching variants modified the configuration.' }
+    'Switching to the OpenMP installer replaced the same installation.'
+}
