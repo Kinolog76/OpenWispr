@@ -59,16 +59,18 @@ Les captures montrent une ancienne présentation des paramètres avec le sélect
 
 ## Installation
 
-Téléchargez le binaire depuis [Releases](https://github.com/Kinolog76/OpenWispr/releases) :
+Lancez [OpenWispr-Setup.exe](https://github.com/Kinolog76/OpenWispr/releases/latest/download/OpenWispr-Setup.exe). Le programme choisit la version pour Intel/AMD ou Windows sur ARM64, fournit les bibliothèques Visual C++ et met à jour une installation existante dans le même dossier. Vos réglages et modèles téléchargés sont conservés.
 
-- **Intel & AMD 64 bits modernes (`avx2`)**, `OpenWispr-<version>-win-x64-cpu-avx2.exe` : recommandé pour Intel Haswell+ et AMD Ryzen+.
-- **OpenMP multithread (`openmp`)**, `OpenWispr-<version>-win-x64-cpu-openmp.exe` : AVX2 + OpenMP (nécessite `vcomp140.dll`).
-- **Universel 64 bits (`portable`)**, `OpenWispr-<version>-win-x64-cpu-portable.exe` : compatible avec tout PC Windows x86_64.
-- **ARM64 (`arm64`)**, `OpenWispr-<version>-win-arm64-cpu.exe` : version native pour Windows sur ARM64.
+Les versions portables se lancent directement depuis le fichier EXE téléchargé.
+
+- **Intel & AMD 64 bits modernes (`avx2`)**, `OpenWispr-Portable-Intel-AMD-AVX2.exe` : recommandé pour Intel Haswell+ et AMD Ryzen+.
+- **OpenMP multithread (`openmp`)**, `OpenWispr-Portable-Intel-AMD-AVX2-OpenMP.exe` : AVX2 + OpenMP (nécessite `vcomp140.dll`).
+- **Universel 64 bits (`portable`)**, `OpenWispr-Portable-Intel-AMD.exe` : compatible avec tout PC Windows x86_64.
+- **ARM64 (`arm64`)**, `OpenWispr-Portable-ARM64.exe` : version native pour Windows sur ARM64.
 
 Les exécutables ne sont pas encore signés. SmartScreen peut demander confirmation au premier lancement.
 
-Si Windows signale une DLL manquante, installez [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) pour l’architecture de votre exécutable. La version OpenMP utilise aussi `VCOMP140.dll` fourni par ce paquet.
+Si Windows signale au lancement d’une version portable une DLL manquante, installez [Microsoft Visual C++ Redistributable v14](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) pour l’architecture de votre exécutable. La version OpenMP utilise aussi `VCOMP140.dll` fourni par ce paquet.
 
 La version comprend l’archive du code source `OpenWispr-<version>-source.zip` et `SHA256SUMS.txt`. Avant d’exécuter ou d’extraire le téléchargement, comparez le résultat de `Get-FileHash -LiteralPath ".\fichier" -Algorithm SHA256` avec la ligne correspondante.
 
@@ -110,7 +112,7 @@ La version comprend l’archive du code source `OpenWispr-<version>-source.zip` 
 <details>
 <summary><b>Quel fichier choisir pour Intel, AMD ou ARM64 ?</b></summary>
 
-Les processeurs Intel et AMD utilisent tous deux l'architecture `x64` (`AMD64`). Utilisez `win-x64-cpu-avx2.exe` sur Intel/AMD modernes, `win-x64-cpu-portable.exe` sans AVX2, et `win-arm64-cpu.exe` sur PC Windows ARM64.
+Les processeurs Intel et AMD utilisent tous deux l'architecture `x64` (`AMD64`). Utilisez `OpenWispr-Portable-Intel-AMD-AVX2.exe` sur Intel/AMD modernes, `OpenWispr-Portable-Intel-AMD.exe` sans AVX2, et `OpenWispr-Portable-ARM64.exe` sur PC Windows ARM64.
 
 </details>
 

@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified Windows package
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -16,14 +21,17 @@ jobs:
       matrix:
         include:
           - name: win-x64-cpu-avx2
+            filename: OpenWispr-Portable-Intel-AMD-AVX2
             rustflags: '-C target-feature=+avx2'
             features: ''
             simd: 'ON'
           - name: win-x64-cpu-openmp
+            filename: OpenWispr-Portable-Intel-AMD-AVX2-OpenMP
             rustflags: '-C target-feature=+avx2'
             features: '--features openmp'
             simd: 'ON'
           - name: win-x64-cpu-portable
+            filename: OpenWispr-Portable-Intel-AMD
             rustflags: ''
             features: ''
             simd: 'OFF'
@@ -56,14 +64,18 @@ jobs:
         run: |
           cargo build --release --locked --target x86_64-pc-windows-msvc ${{ matrix.features }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $ver = "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "target\x86_64-pc-windows-msvc\release\OpenWispr.exe" "dist\OpenWispr-$ver-${{ matrix.name }}.exe"
+          Copy-Item "target\x86_64-pc-windows-msvc\release\OpenWispr.exe" "dist/${{ matrix.filename }}.exe"
+
+      - name: Stage the x64 runtime for Setup
+        if: matrix.name == 'win-x64-cpu-portable'
+        shell: pwsh
+        run: ./packaging/stage-runtime.ps1 x64
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: dist/*.exe
+          path: dist/
           if-no-files-found: error
 
   build-arm64:
@@ -109,55 +121,92 @@ jobs:
         run: |
           cargo build --release --locked --target aarch64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $ver = "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "target\aarch64-pc-windows-msvc\release\OpenWispr.exe" "dist\OpenWispr-$ver-win-arm64-cpu.exe"
+          Copy-Item "target\aarch64-pc-windows-msvc\release\OpenWispr.exe" "dist/OpenWispr-Portable-ARM64.exe"
+
+      - name: Stage the ARM64 runtime for Setup
+        shell: pwsh
+        run: ./packaging/stage-runtime.ps1 arm64
 
       - uses: actions/upload-artifact@v4
         with:
           name: win-arm64-cpu
-          path: dist/*.exe
+          path: dist/
           if-no-files-found: error
 
-  publish:
+
+  package-windows:
     needs: [build-x64, build-arm64]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: dist
           merge-multiple: true
 
+      - name: Build the universal Windows installer
+        shell: pwsh
+        run: |
+          $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $compiler = if ($command) { $command.Source } else {
+            Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          }
+          if (!(Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler was not found.' }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          & $compiler "/DAppVersion=$version" packaging/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "INNO_SETUP_COMPILER=$compiler" >> $env:GITHUB_ENV
+
+      - name: Test upgrading the legacy installer
+        shell: pwsh
+        run: ./packaging/test-upgrade.ps1
+
       - name: Package sources and generate SHA256SUMS.txt
+        id: package
         shell: pwsh
         run: |
           $ver = "v$((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
-          if ($env:GITHUB_REF_NAME -cne $ver) {
+          if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -cne $ver) {
             throw "Release tag $env:GITHUB_REF_NAME does not match Cargo.toml ($ver)"
           }
-          $binaries = @('win-x64-cpu-avx2', 'win-x64-cpu-openmp', 'win-x64-cpu-portable', 'win-arm64-cpu')
-          foreach ($variant in $binaries) {
-            if (!(Test-Path "artifacts/OpenWispr-$ver-$variant.exe" -PathType Leaf)) {
-              throw "Missing release executable for $variant"
-            }
+          "tag=$ver" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $binaries = @(
+            'OpenWispr-Setup.exe',
+            'OpenWispr-Portable-Intel-AMD.exe',
+            'OpenWispr-Portable-Intel-AMD-AVX2.exe',
+            'OpenWispr-Portable-Intel-AMD-AVX2-OpenMP.exe',
+            'OpenWispr-Portable-ARM64.exe'
+          )
+          foreach ($binary in $binaries) {
+            Copy-Item -LiteralPath "dist/$binary" -Destination artifacts -ErrorAction Stop
           }
-          git archive --format=zip --prefix="OpenWispr-$ver/" --output="artifacts/OpenWispr-$ver-source.zip" HEAD
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --prefix="OpenWispr-$ver/" --output="artifacts/OpenWispr-$ver-source.zip" HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem artifacts -File | Where-Object Extension -in '.exe', '.zip' | Sort-Object Name | ForEach-Object {
+          Get-ChildItem artifacts -File | Sort-Object Name | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
           } | Set-Content -Encoding ascii artifacts/SHA256SUMS.txt
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-downloads
+          path: artifacts/
+          if-no-files-found: error
+
       - name: Check for an existing release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
         id: existing-release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.package.outputs.tag }}
         run: |
-          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/$([uri]::EscapeDataString($env:GITHUB_REF_NAME))"
+          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/$env:RELEASE_TAG"
           $result = Invoke-WebRequest -Uri $uri -Headers @{
             Authorization = "Bearer $env:GH_TOKEN"
             Accept = "application/vnd.github+json"
@@ -171,5 +220,12 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: steps.existing-release.outputs.exists == 'false'
         with:
+          tag_name: ${{ steps.package.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: artifacts/*
+          fail_on_unmatched_files: true
           generate_release_notes: true
+          body: |
+            Download **OpenWispr-Setup.exe** for Windows. It selects Intel/AMD or ARM64 automatically and updates an existing OpenWispr installation in place. Your settings and cached Whisper models stay available.
+
+            The **Portable** executables are optional downloads. Use **Intel-AMD** for maximum x64 compatibility or select **ARM64** for Windows on Arm.

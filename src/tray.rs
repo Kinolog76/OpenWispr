@@ -19,7 +19,6 @@ use crate::transcriber::WhisperEngine;
 use crate::win_input;
 
 const RELOAD_EVENT_NAME: &str = "Local\\OpenWisprConfigReload";
-const TRAY_GUID: u128 = 0x8F2A1C7E_4B3D_4E9A_9C21_1A2B3C4D5E6F;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconState {
@@ -207,8 +206,9 @@ pub fn run_tray_app() {
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
 
+    // Windows binds tray GUIDs for unsigned apps to the executable's path.
+    // Our portable builds can be renamed, moved, or installed side by side.
     let tray = match TrayIconBuilder::new()
-        .with_guid(TRAY_GUID)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .with_tooltip(initial_s.tray_loading)
