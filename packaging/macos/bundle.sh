@@ -13,7 +13,7 @@ sed "s/__VERSION__/$version/g" packaging/macos/Info.plist > "$bundle/Contents/In
 plutil -lint "$bundle/Contents/Info.plist"
 
 lipo -create "$1" "$2" -output "$bundle/Contents/MacOS/OpenWispr"
-lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/OpenWispr"
+lipo "$bundle/Contents/MacOS/OpenWispr" -verify_arch arm64 x86_64
 chmod +x "$bundle/Contents/MacOS/OpenWispr"
 codesign --force --sign - "$bundle"
 codesign --verify --strict --verbose "$bundle"
