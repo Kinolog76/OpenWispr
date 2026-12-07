@@ -972,12 +972,16 @@ impl SettingsApp {
                         self.mic_choice.clone()
                     };
                     let prev_mic = self.mic_choice.clone();
+                    #[cfg(windows)]
+                    let mic_hint = s.hint_mic;
+                    #[cfg(target_os = "macos")]
+                    let mic_hint = &s.hint_mic.replace("Windows", "macOS");
 
                     ui::section_row(
                         ui,
                         p,
                         s.lbl_mic,
-                        s.hint_mic,
+                        mic_hint,
                         ui::SELECT_WIDTH + 38.0,
                         |ui| {
                             ui.scope(|ui| {
@@ -1080,7 +1084,7 @@ impl SettingsApp {
                     #[cfg(target_os = "macos")]
                     {
                         ui::divider(ui, p);
-                        let (label, hint) = crate::input::permissions_labels(lang);
+                        let (label, hint) = crate::input::permissions_labels(self.resolved_lang());
                         if ui.button(label).clicked() {
                             crate::input::request_permissions();
                         }
